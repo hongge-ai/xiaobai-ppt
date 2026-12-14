@@ -1993,6 +1993,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     # Repository-level mutual exclusion: refuse duplicate launches. Stale
     # locks (dead pid) are overwritten by _claim_lock.
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
     existing = _claim_lock(lock_file, port)
     if existing:
         logger.error(

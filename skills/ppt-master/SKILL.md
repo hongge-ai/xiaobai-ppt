@@ -12,7 +12,7 @@ metadata:
   version: "1.0.0"
   copyright: "Copyright (c) 2025-2026 Hugo He"
   license: "MIT"
-  official_repository: "https://github.com/hongge-ai/newbie-ppt"
+  official_repository: "https://github.com/hongge-ai/xiaobai-ppt"
   sponsors:
     - "SPONSORS.md"
     - "SPONSORS_CN.md"

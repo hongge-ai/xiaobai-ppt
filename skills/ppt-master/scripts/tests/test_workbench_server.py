@@ -36,6 +36,17 @@ def historical_submission(root, topic):
     return task_id
 
 
+class WorkbenchStartupTests(unittest.TestCase):
+    def test_first_foreground_start_claims_lock_before_app_creation(self):
+        with (tempfile.TemporaryDirectory() as root,
+              patch.object(server, 'create_app') as create_app,
+              patch.object(server.signal, 'signal'),
+              patch.object(server.atexit, 'register')):
+            self.assertEqual(server.main(['--projects-root', root, '--no-browser', '--port', '7070']), 0)
+            lock = create_app.call_args.kwargs['lock_file']
+            self.assertEqual(server._read_lock(lock)['port'], 7070)
+
+
 class WorkbenchAppTests(unittest.TestCase):
     def setUp(self) -> None:
         # ignore_cleanup_errors: Windows Defender intermittently holds a
