@@ -70,7 +70,9 @@ Task surface (server writes `task.json`; frozen once submitted):
 | Method and path | Result |
 |---|---|
 | GET `/` | Workbench single-page app shell |
-| GET `/api/health` | `{status, service: "workbench", pid, repo_root, projects_root, task_count}` |
+| GET `/api/health` | `{status, service: "workbench", pid, repo_root, projects_root, task_count, version}` |
+| GET `/api/assistants` | Installed client candidates, local connection activity, stdio and HTTP settings. A handshake does not prove production capability. |
+| POST `/api/assistants/<id>/configure` or `/restore` | Apply or restore only the explicitly chosen client, from the same local workbench with a JSON body. |
 | GET / PUT `/api/settings/image` | Read the effective image URL, masked key and model, or save an explicit connection. New configurations start with ZhenZhen AI. A custom base URL uses the OpenAI-compatible image protocol. Changing the address requires a key for the new endpoint. |
 | POST `/api/settings/image` | Reveal the current endpoint's key on an explicit user request, or read the ZhenZhen AI price snapshot. Opening settings starts one asynchronous estimate refresh per configured key and local calendar day. Later reads use the stored snapshot, including after a failed refresh. Estimates are CNY per 16:9 image, rounded upward to two decimals. |
 | POST `/api/shutdown` | Graceful exit `{status: "ok"}` |
@@ -78,12 +80,15 @@ Task surface (server writes `task.json`; frozen once submitted):
 | GET `/api/settings/image?view=status` | Returns `{configured}` for the task form, based on the active backend and presence of a matching API key. |
 | GET `/api/tasks` | `{tasks: [...]}` newest-first summaries with derived `status` and a `runtime` block; corrupt records appear with `status: "error"` |
 | POST `/api/tasks` | `{example_id, topic?, display_title?, params?}` → `201 {task_id}`. A missing or unknown catalog ID returns HTTP 400 with `code: "example_required"` and the gallery URL. |
-| GET `/api/tasks/<id>` | The user-domain record plus derived `status`, `runtime`, and `uploads_present` |
+| GET `/api/tasks/<id>` | The user-domain record plus derived `status`, `runtime`, `materials` and `uploads_present` |
 | PATCH `/api/tasks/<id>` | Merge user-domain fields (draft only); after submit only `display_title` is accepted, anything else is 409 |
-| POST `/api/tasks/<id>/uploads` | Multipart files → `201 {uploads: [{name, size}]}` (draft only; raw staging, never converts) |
+| POST `/api/tasks/<id>/uploads` | Repeated multipart `files` fields, up to 200 MiB per request → `201 {uploads: [{name, size}]}` (draft only; raw staging, never converts) |
 | DELETE `/api/tasks/<id>/uploads/<name>` | Remove one staged file (draft only) |
 | POST `/api/tasks/<id>/submit` | Freeze the user domain → `{status: "submitted", agent_hint}` |
-| GET `/api/tasks/<id>/progress` | Derived read-only view: `status`, `runtime`, `events`, `requests`, `slides`, `quality`, `exports`, `outline` (`{exists, status, round, title, slide_count}`), `confirm`, `plan` (`{review_due, confirmed}`) |
+| POST `/api/tasks/<id>/withdraw` | Return an unclaimed submission to draft. |
+| POST `/api/tasks/<id>/cancel` | Stop coordination and release the active run; external tools already running may still finish. |
+| POST `/api/tasks/<id>/copy` | Copy the brief, selected example and original attachments into a new draft without copying run state. |
+| GET `/api/tasks/<id>/progress` | Derived read-only view: `materials` (`staged`, `imported`, `missing`), `status`, `runtime`, `events`, `requests`, `slides`, `quality`, `exports`, `outline` (`{exists, status, round, title, slide_count}`), `confirm`, `plan` (`{review_due, confirmed}`) |
 | GET `/api/tasks/<id>/outline` | Slide-by-slide outline (`<project>/outline.md`) and review state (`confirm_ui/outline_state.json`): `{available, status: "missing"\|"ready"\|"revising"\|"confirmed", round, title, summary, slide_count, markdown, outline_sha256, pending_revision}` |
 | PUT `/api/tasks/<id>/outline` | `{markdown, display_title?}` → direct user edits (single-slide edit, add/delete/reorder) persisted to `outline.md` (`409` while `status == "revising"`) |
 | POST `/api/tasks/<id>/outline/revise` | `{comments: [{id, slide, slide_title, quote, comment}], global_note?, markdown?}` → sets `status: "revising"` in `outline_state.json` to wake `confirm_ui/wait.py --stage outline` |
@@ -189,7 +194,7 @@ draft ──submit(server)──> submitted ──agent claims──> processing
 ```
 
 `draft` and `submitted` are decided by the server: a draft has no
-`submitted_at`, a submitted task has one. Everything after that is derived
+`submitted_at`, a submitted task has one. An explicit `cancelled_at` takes precedence; otherwise the result is derived
 from the run view (see below), so there is no status field to drift.
 
 ### Derived status
@@ -200,7 +205,8 @@ from the run view (see below), so there is no status field to drift.
 | `submitted` | submitted, but no project declares this task id yet |
 | `processing` | the declared project's run state is `running` or `waiting_user` |
 | `interrupted` | the run's lease expired (the agent died mid-run) |
-| `done` / `failed` | the run ended with that outcome |
+| `done` / `failed` | Run outcome; a curated task without a valid matching export is recoverable as failed. |
+| `cancelled` | User cancelled the task. Copy to a new draft to start again. |
 | `error` | `task.json` is unreadable |
 
 `interrupted` is never written anywhere; it is the run projection's own
@@ -210,8 +216,8 @@ derivation, applied at read time by [`agent_bridge.effective_state`](agent_bridg
 
 | Field group | draft | after submit | Writer |
 |---|---|---|---|
-| `display_title`, `topic`, `params`, `uploads` | server (PATCH/POST/DELETE) | frozen (server returns 409) | server |
-| `submitted_at` | server, on submit only | frozen | server |
+| `topic`, `params`, `uploads` | server (PATCH/POST/DELETE) | frozen (server returns 409) | server |
+| `submitted_at`, `cancelled_at` | server | explicit withdrawal before claim or cancellation | server |
 | stage, progress, events, blocking request, error, exports | never present | read from `<project>/.runtime/` + project tree | agent |
 
 Both sides publish with a temporary file plus an atomic replace (shared
@@ -268,10 +274,10 @@ route with its normal Confirm UI stages.
    attachments. Call `claim_task` in the same MCP session that will report
    progress. It initializes or resumes the bound project through the runtime
    bridge and returns the project directory.
-2. **Material**: `project_manager.py import-sources <project> <task>/uploads/*`
-   when uploads exist — its move semantics carry the staged files into
-   `sources/`; conversion and any research then follow the selected profile's
-   normal source-intake rules.
+2. **Material**: follow the claim's `material_instructions`. Import only
+   staged files with `project_manager.py import-sources <project> <paths...> --copy`.
+   Preserve originals for retries. Reuse files already in `sources/`, check
+   conversion separately, and ask about missing material before outlining.
 3. **Example selection**: for `example_id` follow [Curated examples](#curated-examples); the approved outline and installed design supply the production inputs. Select each composition to serve the new slide's content, replace sample material with current evidence, and map the chosen prototypes in the spec and lock. For an existing task without an example, resume its recorded confirmation workflow.
 
 4. **User domain is explicit**: `topic` and `params`
@@ -281,12 +287,10 @@ route with its normal Confirm UI stages.
    reconciles with its own gates, not replacements for them. Because they are
    constraints rather than proposals, never change them silently: a better value
    is only ever proposed back to the user.
-5. **Report back**: the workbench reads the run view, so there is nothing to
-   write back into `task.json`. Keep `stage` current, publish `progress` as
-   pages land, and end the run with `run end --outcome done|failed` — that
-   single call is what marks the task delivered or failed. Exports appear in
-   the task view as soon as Step 7 writes them.
-8. **Feedback**: when the user asks for a revision, read `feedback.json`
+5. **Report back**: in the claiming MCP session use `report_progress` and
+   `finish_task`. Do not start or end a second bridge run. If delivery validation
+   fails, keep the run open, correct the issue and retry before announcing success.
+6. **Feedback**: when the user asks for a revision, read `feedback.json`
    (`wants_revision`, `comment`) alongside the task record, then start a new
    run bound to the same task id.
 

@@ -1,40 +1,30 @@
-# 小白 PPT (xiaobai-ppt) — 面向中文用户的本地 AI 原生 PowerPoint 工作台
+# 小白 PPT：把手头的资料做成可编辑的 PowerPoint
 
-[![版本](https://img.shields.io/badge/版本-1.0.0-blue)](https://github.com/hongge-ai/xiaobai-ppt/releases) [![MIT 许可证](https://img.shields.io/badge/许可证-MIT-green)](./LICENSE)
+[English](./README.md) | [Windows 安装](./docs/zh/windows-installation.md) | [第一份 PPT](./docs/zh/getting-started.md) | [常见问题](./docs/zh/faq.md)
 
-[English](./README.md) | 中文
+你在本机浏览器里选示例、改大纲、看预览，自己的 AI 助手负责制作。下载 `.pptx` 后，还能在 PowerPoint 里改标题、移动形状、替换图片。
 
-小白 PPT 帮助中文职场人和初次使用 AI 的朋友把主题或手头的资料做成可编辑的 PowerPoint 演示文稿，全程无需写代码。选好示例、确认大纲后，就能在浏览器中实时预览每一页，最后导出成片。
+## 第一次打开
 
-## 三步快速开始
+1. [下载 ZIP](https://github.com/hongge-ai/xiaobai-ppt/archive/refs/heads/main.zip)，全部解压到可写文件夹。Windows 双击 `start.bat`，首次联网自动准备环境，不用手动装 Python。Linux 可在解压目录运行 `bash start.sh`。
+2. 打开工作台首页的 **连接 AI 助手**，只选择想接入的客户端，核对并确认配置，或按提示手动复制。重启或重载客户端，在新对话中发送验证提示，再回首页点「重新检测」刷新状态。AI 配图设置是单独的选项。
+3. 请助手列出示例。MCP 是助手访问工作台的接口；只会调用 MCP 工具不代表能制作整份 PPT。完整制作还需要助手能读取技能、读写本地项目并运行命令。
 
-1. **获取项目。** [下载压缩包](https://github.com/hongge-ai/xiaobai-ppt/archive/refs/heads/main.zip)并解压，或运行 `git clone https://github.com/hongge-ai/xiaobai-ppt.git` 克隆仓库。
-2. **打开工作台。** 在项目文件夹中，Windows 用户双击 `start.bat`，Linux 或 macOS 用户在终端运行 `./start.sh`。启动脚本会按需安装 `uv`，在独立的 Python 环境中安装项目依赖，并自动在浏览器中打开本地工作台。
-3. **接入 AI 助手。** 从工作台一键复制 MCP 配置，粘贴到助手的 MCP 设置中。根据客户端选择 `stdio` 或 `Streamable HTTP`。可选用 Codex、Claude Code、AGY、Trae、Qoder、WorkBuddy，以及支持 MCP 的豆包工作台版本。试着说一句「帮我做一份季度汇报，先看看有哪些示例」。如果已经在网页提交任务，把任务页的接力口令复制给助手即可继续。
+## 试做一次季度汇报
 
-项目文件和导出的成片都保存在本机。你可以自由选择助手和模型，哪些内容会发送给服务提供方取决于它们的设置。
+选一个汇报示例，填写「给部门负责人讲清本季度进展和下季风险」并附上资料。提交后，**手动复制任务页的接力口令，粘贴到已连接的助手对话中并发送**。网页不会替你发送。也可以直接让已连接的助手发起任务，无需重复提交。
 
-## 四步完成第一份演示文稿
+回工作台提出大纲修改意见，确认后逐页预览，完成后下载 PPTX。中断时回到原任务，用相同编号继续。项目和导出保存在本机，助手或配图服务可能向外部发送内容并收费。
 
-1. **选择精选示例**，确定演示文稿的视觉风格。
-2. **填写主题或提供参考资料。** 可以上传 PDF、Word 或 Markdown 文件，也可以提供网页链接。
-3. **审阅大纲。** 需要调整时提出修改意见，确认后开始制作幻灯片。
-4. **逐页预览并导出。** 在工作台实时查看生成的页面，然后下载原生 `.pptx`。在 PowerPoint 中可以改文字、移动形状、更新图表或替换图片。
+[中文文档与进阶资料](./docs/zh/README.md) · [产品定位](./docs/zh/project-positioning.md)
 
 ## 精选成片预览
 
-| 中国电信 2025 年业绩解读 | 注意力机制论文解读 | 中国早餐图鉴 |
+[![普利兹克建筑奖 · 建筑特写](./skills/ppt-master/scripts/workbench/static/examples/ppt169_pritzker_2026_quick/06.webp)](https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_pritzker_2026_quick)
+
+| 阿波罗登月 | 哥德堡变奏曲 | The Night Shelf |
 | --- | --- | --- |
-| ![企业业绩汇报预览](./docs/assets/screenshots/preview_china_telecom_2025.webp) | ![解读 Transformer 模型的技术演示预览](./docs/assets/screenshots/preview_attention_is_all_you_need.webp) | ![像素风中国早餐插画预览](./docs/assets/screenshots/preview_pixel_breakfast_atlas.webp) |
-
-<details>
-<summary>进阶功能与开发文档</summary>
-
-- [中文文档](./docs/zh/)介绍模板、动画与旁白等进阶功能。
-- [MCP 服务指南](./skills/ppt-master/scripts/docs/mcp_server.md)列出客户端配置与可用工具。
-- [v1.0 发布规格](./docs/zh/v1-release-spec.md)说明主流程与发布验收标准。
-
-</details>
+| [![阿波罗登月 · 纪实摄影](./skills/ppt-master/scripts/workbench/static/examples/ppt169_apollo_photo_essay/05.webp)](https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_apollo_photo_essay) | [![哥德堡变奏曲 · 古典音乐](./skills/ppt-master/scripts/workbench/static/examples/ppt169_goldberg_variations/01.webp)](https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_goldberg_variations) | [![The Night Shelf · 品牌提案](./skills/ppt-master/scripts/workbench/static/examples/ppt169_night_shelf_creative_pitch/01.webp)](https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_night_shelf_creative_pitch) |
 
 ## 致谢与开源协议
 

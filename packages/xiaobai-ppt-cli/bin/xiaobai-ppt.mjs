@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import {
@@ -11,8 +12,9 @@ import {
   readWorkbenchHealth,
   resolveHomeDir,
   venvPythonPath,
+  workbenchScriptPath,
 } from '../src/env.mjs';
-import { configureDetectedClients, detectClientTargets } from '../src/clients.mjs';
+import { runClientSetup } from '../src/clients.mjs';
 import {
   ensureUv,
   startWorkbenchDaemon,
@@ -49,6 +51,12 @@ function parseArgs(argv) {
   if (positional.length > 0) {
     args.command = positional[0];
   }
+  if (positional.length > 1) {
+    if (positional.length !== 2 || !['configure', 'restore'].includes(args.command)) {
+      throw new Error('参数过多，请运行 xiaobai-ppt --help。');
+    }
+    args.flags.client = positional[1];
+  }
   return args;
 }
 
@@ -56,10 +64,16 @@ function printHelp() {
   console.log(`小白 PPT (xiaobai-ppt) — 小白一键安装、工作台启动与统一 MCP 入口
 
 用法：
-  npx -y xiaobai-ppt init [选项]     首次一键安装环境、自动配置本机 AI 客户端（Skill + MCP）并打开工作台
+  npx -y xiaobai-ppt init [选项]     初始化并打开工作台，按需选择 AI 客户端
   npx -y xiaobai-ppt [start]         启动本地 Workbench 工作台并打开浏览器
   npx -y xiaobai-ppt mcp             作为 stdio MCP Server 运行（供 AI 客户端秒级连接）
-  npx -y xiaobai-ppt status          检查安装状态、工作台与已接入的 AI 客户端
+  npx -y xiaobai-ppt status          检查安装目录与工作台运行状态
+  npx -y xiaobai-ppt update          更新程序与依赖
+  npx -y xiaobai-ppt repair          重新安装依赖
+  npx -y xiaobai-ppt uninstall       归档安装，保留项目和配置
+  npx -y xiaobai-ppt clients         列出可选客户端
+  npx -y xiaobai-ppt configure <ID>  接入指定客户端
+  npx -y xiaobai-ppt restore <ID>    恢复指定客户端的备份
   npx -y xiaobai-ppt stop            关闭后台运行的 Workbench 工作台
 
 常用选项：
@@ -67,7 +81,7 @@ function printHelp() {
   --source <路径/URL> 指定本地仓库路径或镜像地址
   --core              仅安装核心依赖（跳过可选 PDF/媒体组）
   --no-browser        启动后不自动打开浏览器
-  --no-clients        init 时不自动写入本机 AI 客户端配置
+  --no-clients        兼容旧参数；默认不修改客户端配置
 `);
 }
 
@@ -120,127 +134,107 @@ function runMcp(homeDir) {
   });
   child.on('error', (err) => {
     console.error(`启动 xiaobai-ppt MCP 失败：${err.message}`);
-    process.exit(1);
+    process.exitCode = 1;
   });
 }
 
-async function runInit(homeDir, flags) {
-  const appDir = appDirFor(homeDir);
-  console.log('=== 小白 PPT (xiaobai-ppt) 一键初始化 ===');
-  console.log(`[1/4] 检测 uv 环境…`);
-  const uv = ensureUv();
-
-  console.log(`[2/4] 准备运行目录与隔离 Python 环境…`);
-  syncAppSource({ appDir, source: flags.source });
-  syncPythonVenv({ uv, appDir, coreOnly: Boolean(flags.core) });
-
-  let clients = [];
-  if (!flags.noClients) {
-    console.log(`[3/4] 检测本机 AI 客户端并写入 Skill + MCP 配置…`);
-    clients = configureDetectedClients({
-      appDir,
-      homeDir,
-      mcpMode: flags.mcpMode || 'npx',
-    });
-    if (clients.length === 0) {
-      console.log('  未检测到已安装的 AI 客户端配置目录，稍后可在工作台页面一键复制 MCP 配置。');
-    } else {
-      for (const c of clients) {
-        if (c.error) {
-          console.log(`  [!] ${c.label}：配置未完成（${c.error}）`);
-        } else {
-          console.log(`  [OK] ${c.label}：MCP 与 Skill 已自动接入`);
-        }
-      }
-    }
-  } else {
-    console.log(`[3/4] 已跳过本机 AI 客户端自动配置（--no-clients）。`);
-  }
-
-  console.log(`[4/4] 启动本地 Workbench 工作台…`);
-  const health = await startWorkbenchDaemon({
-    appDir,
-    openBrowser: !flags.noBrowser,
-  });
-
-  console.log('\n初始化完成！');
-  console.log(`  工作台地址：${health.url}`);
-  console.log(`  MCP HTTP ：${health.mcpHttpUrl}`);
-  console.log(`  安装目录  ：${appDir}`);
-  console.log('  提示：在已接入的 AI 助手里刷新 MCP 服务后，直接说「帮我做一份 PPT，先看看有哪些示例」即可开始。');
-}
-
-async function runStart(homeDir, flags) {
-  const appDir = appDirFor(homeDir);
-  if (!isAppReady(appDir)) {
-    console.error('尚未检测到初始化环境。请先运行一次：\n  npx -y xiaobai-ppt init');
-    process.exit(1);
-  }
-  const health = await startWorkbenchDaemon({
-    appDir,
-    openBrowser: !flags.noBrowser,
-  });
-  console.log(`Workbench 已就绪：${health.url}`);
-  console.log(`MCP Streamable HTTP：${health.mcpHttpUrl}`);
-}
-
-async function runStatus(homeDir) {
-  const appDir = appDirFor(homeDir);
-  const uv = findUv();
-  const ready = isAppReady(appDir);
-  const health = ready ? await readWorkbenchHealth(appDir) : null;
-  const clients = detectClientTargets();
-
-  console.log('=== 小白 PPT (xiaobai-ppt) 状态检查 ===');
-  console.log(`安装目录   ：${homeDir}`);
-  console.log(`uv         ：${uv ? `已就绪 (${uv})` : '未安装'}`);
-  console.log(`隔离环境   ：${ready ? '已就绪 (.venv)' : '未初始化（运行 npx -y xiaobai-ppt init）'}`);
-  console.log(
-    `Workbench  ：${health ? `运行中 (${health.url}，任务数 ${health.taskCount})` : '未启动（运行 npx -y xiaobai-ppt start）'}`,
-  );
-  console.log('检测到的 AI 客户端目录：');
-  for (const c of clients) {
-    const hasSkill = c.skillDir && fs.existsSync(c.skillDir);
-    const hasMcp = c.mcpPath && fs.existsSync(c.mcpPath);
-    if (c.detected) {
-      console.log(`  - ${c.label}：已检测（MCP 文件：${hasMcp ? '存在' : '未创建'}，Skill：${hasSkill ? '已安装' : '未安装'}）`);
-    }
+function register(file, appDir) {
+  if (!fs.existsSync(file)) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ appDir }), { flag: 'wx' });
   }
 }
 
 async function main() {
   const { command, flags } = parseArgs(process.argv.slice(2));
-  if (flags.help || command === 'help') {
-    printHelp();
-    return;
-  }
+  if (flags.help || command === 'help') return printHelp();
   const homeDir = resolveHomeDir(flags.dir);
-
-  if (command === 'mcp') {
-    runMcp(homeDir);
-    return;
+  if (command === 'mcp') return runMcp(homeDir);
+  const appDir = appDirFor(homeDir);
+  const record = path.join(homeDir, 'installation.json');
+  const managed = path.relative(path.join(homeDir, 'app'), appDir) === '';
+  const archive = fs.existsSync(record) && JSON.parse(fs.readFileSync(record, 'utf8')).archive;
+  if (archive) {
+    if (command !== 'init') {
+      console.log(`已卸载，项目和配置保留在 ${archive}。运行 xiaobai-ppt init 恢复。`);
+      if (!['status', 'uninstall'].includes(command)) process.exitCode = 1;
+      return;
+    }
+    if (!managed || fs.existsSync(appDir)) throw new Error(`请先检查安装目录，原安装保留在 ${archive}`);
+    fs.renameSync(archive, appDir);
+    fs.writeFileSync(record, JSON.stringify({ appDir }));
   }
-  if (command === 'init') {
-    await runInit(homeDir, flags);
-    return;
-  }
-  if (command === 'start') {
-    await runStart(homeDir, flags);
+  const health = await readWorkbenchHealth(appDir);
+  const ready = isAppReady(appDir);
+  if (command === 'status') {
+    console.log(`安装目录：${appDir}\n项目目录：${path.join(appDir, 'projects')}`);
+    console.log(`uv：${findUv() || '未安装'}；隔离环境：${ready ? '已就绪' : '未初始化'}`);
+    console.log(health ? `运行中：${health.url}（版本 ${health.version || '未知'}，任务数 ${health.taskCount}）` : '工作台未启动');
+    if (!ready) console.log('运行 npx -y xiaobai-ppt init 初始化。');
     return;
   }
   if (command === 'stop') {
-    const ok = stopWorkbenchDaemon(appDirFor(homeDir));
-    console.log(ok ? 'Workbench 已停止。' : '未检测到正在运行的 Workbench。');
-    return;
+    if (!health) return console.log('未检测到正在运行的工作台。');
+    if (!stopWorkbenchDaemon(appDir)) throw new Error('停止失败，请检查工作台日志。');
+    return console.log('工作台已停止。');
   }
-  if (command === 'status') {
-    await runStatus(homeDir);
-    return;
+  if (['clients', 'configure', 'restore'].includes(command)) {
+    if (!ready) throw new Error('请先运行 xiaobai-ppt init。');
+    if (command === 'clients') {
+      for (const c of runClientSetup(appDir, 'list')) {
+        console.log(`${c.id}：${c.label}（${c.configured ? '已配置' : c.detected ? '已检测' : '未检测'}）`);
+      }
+      return;
+    }
+    if (!flags.client) throw new Error('请用 xiaobai-ppt clients 查看并指定一个客户端 ID。');
+    const result = runClientSetup(appDir, command, flags.client);
+    if (!result.ok) throw new Error(result.message);
+    return console.log(result.message);
   }
-  throw new Error(`未知子命令：${command}（运行 xiaobai-ppt --help 查看帮助）`);
+  if (!['init', 'start', 'repair', 'update', 'uninstall'].includes(command)) {
+    throw new Error(`未知子命令：${command}（运行 xiaobai-ppt --help 查看帮助）`);
+  }
+  if (health && !['start', 'init'].includes(command)) {
+    throw new Error('请先保存任务并运行 xiaobai-ppt stop，再继续。');
+  }
+  if (command === 'uninstall') {
+    if (!fs.existsSync(record) && !fs.existsSync(appDir)) return console.log('尚未安装。');
+    if (managed && fs.existsSync(appDir)) {
+      const saved = `${appDir}-archive-${Date.now()}`;
+      fs.renameSync(appDir, saved);
+      try {
+        fs.writeFileSync(record, JSON.stringify({ appDir, archive: saved }));
+      } catch (err) {
+        fs.renameSync(saved, appDir);
+        throw err;
+      }
+      return console.log(`已卸载，项目和配置完整保留在 ${saved}。运行 xiaobai-ppt init 恢复。`);
+    }
+    fs.unlinkSync(record);
+    return console.log(`已解除关联，原目录及配置未修改：${appDir}`);
+  }
+  if (!managed && !fs.existsSync(appDir)) throw new Error(`找不到已登记的安装目录 ${appDir}，请恢复目录或先解除关联。`);
+  if (command === 'start' && !ready) throw new Error('请先运行 npx -y xiaobai-ppt init。');
+  if (!health && (!ready || ['update', 'repair'].includes(command))) {
+    const uv = ensureUv();
+    if (command === 'update' || !fs.existsSync(workbenchScriptPath(appDir)) || !fs.existsSync(mcpScriptPath(appDir)) || !fs.existsSync(path.join(appDir, 'pyproject.toml'))) {
+      if (!managed && !fs.existsSync(path.join(appDir, '.git'))) {
+        throw new Error(`当前使用本地目录 ${appDir}，请在原目录更新程序。`);
+      }
+      syncAppSource({ appDir, source: flags.source });
+    }
+    syncPythonVenv({ uv, appDir, coreOnly: Boolean(flags.core), repair: command === 'repair' });
+  }
+  register(record, appDir);
+  if (['update', 'repair'].includes(command)) {
+    return console.log(`${command === 'repair' ? '修复' : '更新'}完成，运行 xiaobai-ppt start 打开工作台。`);
+  }
+  const running = await startWorkbenchDaemon({ appDir, health, openBrowser: !flags.noBrowser });
+  console.log(`工作台已就绪：${running.url}\nMCP Streamable HTTP：${running.mcpHttpUrl}\n项目目录：${path.join(appDir, 'projects')}`);
+  console.log('请在工作台选择要接入的 AI 客户端，未选择不会修改配置。');
 }
 
 main().catch((err) => {
   console.error(`错误：${err.message}`);
-  process.exit(1);
+  process.exitCode = 1;
 });

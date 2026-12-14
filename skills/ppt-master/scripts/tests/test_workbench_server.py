@@ -371,6 +371,62 @@ class TaskLifecycleTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(server._sanitize_upload_name(raw), expected)
 
+    def test_upload_batch_retains_repeated_fields_and_rolls_back_invalid_batches(self):
+        tid = self._create('')
+        url = f'/api/tasks/{tid}'
+        batch = [(io.BytesIO(data), name) for data, name in
+                 [(b'one', '报告.txt'), (b'two', '报告.txt'), (b'notes', 'notes.txt')]]
+        reply = self.client.post(url + '/uploads', data={'files': batch})
+        self.assertEqual(reply.status_code, 201)
+        self.assertEqual([u['name'] for u in reply.json['uploads']], ['报告.txt', '报告_2.txt', 'notes.txt'])
+        invalid = [(io.BytesIO(b'x'), 'ok.txt'), (io.BytesIO(b'y'), '  ')]
+        self.assertEqual(self.client.post(url + '/uploads', data={'files': invalid}).status_code, 400)
+        self.assertEqual(self.client.post(url + '/submit').status_code, 200)
+        self.assertEqual(len(self.client.get(url).json['uploads']), 3)
+        self.assertEqual((self._task_file(tid).parent / 'uploads' / '报告_2.txt').read_bytes(), b'two')
+
+    def test_withdraw_resubmit_cancel_and_copy_after_import(self):
+        tid = self._create()
+        url = f'/api/tasks/{tid}'
+        self._upload(tid, 'brief.txt')
+        self.client.post(url + '/submit')
+        self.assertEqual(self.client.post(url + '/withdraw').json['status'], 'draft')
+        self.client.patch(url, json={'topic': '修订内容'})
+        self.client.post(url + '/submit')
+        project = self.projects_root / 'active'
+        (project / 'sources').mkdir(parents=True)
+        agent_bridge.start_run(project, task=tid)
+        self.assertEqual(self.client.post(url + '/withdraw').status_code, 409)
+        self.assertEqual(self.client.get(url).json['materials'][0]['status'], 'staged')
+        source = project / 'sources' / 'brief.txt'
+        (self._task_file(tid).parent / 'uploads' / 'brief.txt').rename(source)
+        self.assertEqual(self.client.get(url + '/progress').json['materials'][0]['status'], 'imported')
+        self.assertEqual(self.client.post(url + '/cancel').json['status'], 'cancelled')
+        self.assertEqual(self.client.get(url).json['status'], 'cancelled')
+        self.assertEqual(self.client.post(url + '/outline/confirm', json={}).status_code, 409)
+        draft = self.client.post(url + '/copy').json['task_id']
+        copy = self.client.get(f'/api/tasks/{draft}').json
+        self.assertEqual((copy['topic'], copy['status']), ('修订内容', 'draft'))
+        self.assertEqual(copy['uploads_present'], [{'name': 'brief.txt', 'size': 4}])
+        source.unlink()
+        self.assertEqual(self.client.post(url + '/copy').status_code, 409)
+
+    def test_assistant_setup_requires_explicit_local_action(self):
+        url = '/api/assistants/codex/configure'
+        with patch.object(server.client_setup, 'configure_client') as configure:
+            self.assertEqual(self.client.post(url, json={}).status_code, 403)
+            origin = {'Origin': 'http://localhost'}
+            self.assertEqual(self.client.post(url, json={}, headers=origin).status_code, 409)
+            configure.assert_not_called()
+            with patch.object(server, 'DEFAULT_PROJECTS_ROOT', self.projects_root):
+                configure.return_value = {'ok': True, 'message': '成功'}
+                self.assertTrue(self.client.post(url, json={}, headers=origin).json['ok'])
+                configure.assert_called_once_with('codex')
+        with patch.object(server.client_setup, 'list_clients', return_value=[]):
+            reply = self.client.get('/api/assistants').json
+            self.assertEqual(reply['stdio']['args'][-1], str(self.projects_root))
+            self.assertEqual(reply['http_url'], self.client.get('/api/health').json['mcp_http_url'])
+
     def test_upload_deduplicates_names(self) -> None:
         task_id = self._create()
         self.assertEqual(self._upload(task_id, '材料.docx').status_code, 201)
@@ -418,7 +474,8 @@ class TaskLifecycleTests(unittest.TestCase):
         moved = self.client.get(f'/api/tasks/{task_id}').get_json()
         self.assertEqual(moved['runtime']['progress'], {'done': 3, 'total': 8, 'unit': 'page'})
         agent_bridge.end_run(project, 'done')
-        self.assertEqual(self.client.get(f'/api/tasks/{task_id}').get_json()['status'], 'done')
+        # A direct bridge write cannot certify an empty delivery.
+        self.assertEqual(self.client.get(f'/api/tasks/{task_id}').get_json()['status'], 'failed')
 
     def test_task_json_holds_only_the_user_domain(self) -> None:
         task_id = self._create()

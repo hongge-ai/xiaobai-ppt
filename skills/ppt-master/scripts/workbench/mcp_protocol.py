@@ -4,13 +4,15 @@
 import hashlib
 import json
 import secrets
+import time
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from flask import jsonify, request
 
 import agent_bridge
-from confirm_ui.outline_store import publish_outline, read_outline_view
+from confirm_ui.outline_store import outline_paths, publish_outline, read_outline_view
 from project_management.cli import ProjectManager
 
 VERSIONS = ('2025-03-26', '2024-11-05')
@@ -25,8 +27,8 @@ TOOLS = {
     'create_task': ('Select a gallery example and create a task; submits by default.',
                     {'example_id': 'string', 'topic': 'string', 'display_title': 'string',
                      'params': 'object', 'submit': 'boolean'}, ('example_id', 'topic')),
-    'claim_task': ('Claim a submitted task and bind its project to this session.', TASK, ('task_id',)),
-    'finish_task': ('Finish a claimed run as done (default) or failed and list its exports.',
+    'claim_task': ('Claim a submitted task and bind its project to this session. Follow material_instructions before outlining.', TASK, ('task_id',)),
+    'finish_task': ('Finish after outline confirmation and valid PPTX export (done), or record a failure (failed).',
                     {**TASK, 'status': 'string', 'summary': 'string', 'error': 'string'}, ('task_id',)),
     'submit_outline': ('Publish the outline for user review.', {**TASK, 'markdown': 'string'}, ('task_id', 'markdown')),
     'get_outline_status': ('Read outline markdown, review status and comments.', TASK, ('task_id',)),
@@ -103,8 +105,122 @@ def dispatch(msg, call_tool):
     return {'jsonrpc': '2.0', 'id': ident, 'result': result}
 
 
+def material_size(path: Path) -> int:
+    """Use the logical stream length, not the directory size on filtered volumes."""
+    with path.open('rb') as stream:
+        return stream.seek(0, 2)
+
+
+def material_handoff(task, uploads, project):
+    """Resolve the submission snapshot against staged and already imported files."""
+    materials = []
+    folders = [('staged', uploads)]
+    if project:
+        folders.insert(0, ('imported', project / 'sources'))
+    for item in task.get('uploads', []):
+        name = item['name']
+        status, path = 'missing', None
+        if name == Path(name).name:
+            for state, folder in folders:
+                candidate = folder / name
+                try:
+                    if candidate.is_file() and not candidate.is_symlink() and material_size(candidate) == item['size']:
+                        status, path = state, str(candidate)
+                        break
+                except OSError:
+                    continue
+        materials.append(dict(item, path=path, status=status))
+    return dict(materials=materials, uploads_dir=str(uploads), sources_dir=str(project / 'sources') if project else None,
+                material_instructions='仅对 staged 路径执行 project_manager.py import-sources <project_dir> <paths...> --copy；'
+                                      '复用 imported 文件，核对转换结果。missing 请先核对 sources 或询问用户，不要跳过。')
+
+
+@lru_cache(maxsize=128)
+def _slide_count(path, mtime_ns, size):
+    from pptx import Presentation
+
+    try:
+        if not path.is_file() or path.is_symlink() or not path.stat().st_size:
+            return 0
+        slides = Presentation(str(path)).slides
+        return len(slides) if all(slide.shapes is not None for slide in slides) else 0
+    except Exception:
+        # ZIP, XML and relationship errors can surface lazily while traversing slides.
+        return 0
+
+
+def _check_delivery(project, exports):
+    outline = read_outline_view(project)
+    _, state = outline_paths(project)
+    if (outline['status'] != 'confirmed'
+            or json.loads(state.read_text(encoding='utf-8')).get('outline_sha256') != outline['outline_sha256']):
+        raise ToolInputError('请先提交大纲并等待用户确认，再完成任务。')
+    svgs = list((project / 'svg_output').glob('*.svg'))
+    threshold = state.stat().st_mtime_ns
+    quality = project / 'validation' / 'svg_quality_report.json'
+    if svgs or quality.exists():
+        from svg_to_pptx.pptx_package.cli import _quality_gate_status, _quality_report_context, _svg_source_fingerprint
+
+        try:
+            report = _quality_report_context(project, _svg_source_fingerprint(svgs))
+            passed = _quality_gate_status(report)[0] == 'passed'
+        except (AttributeError, OSError, ValueError):
+            passed = False
+        if not passed:
+            raise ToolInputError('请运行最终 SVG 质量检查（--canonical-authoring --stage final --json），修复问题后重新导出。')
+        threshold = max(threshold, quality.stat().st_mtime_ns)
+    valid = []
+    for item in exports:
+        path = project / 'exports' / item['name']
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if stat.st_mtime_ns < threshold or path.is_symlink():
+            continue
+        count = _slide_count(path, stat.st_mtime_ns, stat.st_size)
+        if count and count == outline['slide_count'] and (not svgs or count == len(svgs)):
+            valid.append(item)
+    if not valid:
+        raise ToolInputError('请在项目 exports 目录重新导出可打开且页数与已确认大纲一致的 PPTX，再重试完成任务。')
+    return valid
+
+
+@lru_cache(maxsize=128)
+def _validated_names(project, stamps, names):
+    # The rail and detail poll repeatedly; reuse validation only for unchanged inputs.
+    try:
+        return frozenset(item['name'] for item in _check_delivery(project, [{'name': name} for name in names]))
+    except (ValueError, OSError):
+        return frozenset()
+
+
+def delivery_exports(project, exports):
+    """Hide stale or invalid artifacts from completed task views."""
+    if not exports:
+        return []
+    names = tuple(sorted(item['name'] for item in exports))
+    paths = [*outline_paths(project), project / 'validation' / 'svg_quality_report.json',
+             *sorted((project / 'svg_output').glob('*.svg')), *(project / 'exports' / name for name in names)]
+    stamps = []
+    for path in paths:
+        try:
+            stat = path.stat()
+            stamps.append((path, stat.st_mtime_ns, stat.st_size, path.is_symlink()))
+        except FileNotFoundError:
+            stamps.append((path, None))
+        except OSError:
+            return []
+    valid = _validated_names(project, tuple(stamps), names)
+    return [item for item in exports if item['name'] in valid]
+
+
+OWNER_TOOLS = ('finish_task', 'report_progress', 'submit_outline', 'ask_user')
+
+
 def mount(app, projects, lock, server):
-    sessions = set()
+    sessions = {}
+    connection = app.extensions['xiaobai_connection'] = dict(last_initialize_at=None, last_tool_at=None, client_name=None)
 
     def run(name, args, session):
         base = request.host_url.rstrip('/')
@@ -142,6 +258,8 @@ def mount(app, projects, lock, server):
         runtime = server._runtime_index(projects).get(tid)
         project = Path(runtime['project_dir']) if runtime else None
         status = server._derived_state(task, runtime)
+        if status == 'cancelled' and (name == 'claim_task' or name in OWNER_TOOLS):
+            raise ToolInputError('任务已取消，请停止制作。')
         assignment = server._assignment_for(projects, tid) or {}
         if project and assignment.get('agent_id') == session and status == 'processing':
             heartbeat = agent_bridge.parse_iso(runtime['view'].get('heartbeat_at'))
@@ -152,12 +270,14 @@ def mount(app, projects, lock, server):
             outline = read_outline_view(project) if project else dict(status='missing', markdown='', pending_revision=None)
         if name == 'get_outline_status':
             return outline
+        if name in OWNER_TOOLS and (assignment.get('agent_id') != session or not project or status != 'processing'):
+            raise ToolInputError('请先通过 MCP 领取或重新领取此任务。')
         if name == 'finish_task':
-            if assignment.get('agent_id') != session or not project:
-                raise ToolInputError('请先通过 MCP 领取此任务。')
             outcome = args.get('status', 'done')
             if outcome not in ('done', 'failed'):
                 raise ToolInputError('请将完成状态设为 done 或 failed。')
+            if outcome == 'done':
+                _check_delivery(project, server._file_listing(project / 'exports', server._EXPORT_NAME_RE))
             if args.get('summary'):
                 agent_bridge.say(project, args['summary'])
             if outcome == 'failed' and args.get('error'):
@@ -166,6 +286,8 @@ def mount(app, projects, lock, server):
             runtime = server._runtime_index(projects)[tid]
         if name in ('get_task', 'get_exports', 'finish_task'):
             progress = server._task_progress_payload(task, runtime)
+            if status == 'done' or (name == 'finish_task' and outcome == 'done'):
+                progress['exports'] = delivery_exports(project, progress['exports'])
             exports = [dict(item, url=f"{base}/api/{path}/exports/{quote(item['name'])}", preview_url=url + '/preview')
                        for item in progress['exports']]
             if name == 'get_exports':
@@ -179,6 +301,10 @@ def mount(app, projects, lock, server):
             if not task.get('submitted_at') or status == 'done':
                 raise ToolInputError('请选择已提交且尚未完成的任务。')
             if assignment.get('agent_id') != session and (assignment or project) and status not in ('failed', 'interrupted'):
+                expiry = agent_bridge.parse_iso(runtime['view'].get('lease_expires_at')) if runtime else None
+                if expiry:
+                    seconds = max(1, int((expiry - agent_bridge.utc_now()).total_seconds()) + 1)
+                    raise ToolInputError(f'请在原会话中继续。如果助手已退出，请在 {seconds} 秒后重新领取。')
                 raise ToolInputError('已有助手在处理此任务，请在原会话中继续。')
             if not project:
                 project = ProjectManager(projects).init_project(tid, task['params']['canvas'])
@@ -188,9 +314,8 @@ def mount(app, projects, lock, server):
                 agent_bridge.start_run(project, task=tid, surface='web', resume=lease.is_file())
             server.write_json_atomic(server._assignments_dir(projects) / (tid + '.json'),
                                      dict(task_id=tid, agent_id=session, transport='mcp', phase='accepted'))
-            return dict(project_dir=str(project), task_url=url)
-        if assignment.get('agent_id') != session or not project:
-            raise ToolInputError('请先通过 MCP 领取此任务。')
+            return dict(project_dir=str(project), task_url=url,
+                        **material_handoff(task, task_dir / server.UPLOADS_DIR_NAME, Path(project)))
         project = Path(project)
         if name == 'submit_outline':
             if outline['status'] == 'confirmed':
@@ -229,11 +354,14 @@ def mount(app, projects, lock, server):
             return jsonify(error(-32000, '连接已过期，请重新连接 MCP。')), 404
 
         def invoke(name, args):
-            if not session and name in ('claim_task', 'finish_task', 'report_progress', 'submit_outline', 'ask_user'):
+            if not session and (name == 'claim_task' or name in OWNER_TOOLS):
                 raise ToolInputError('请重新连接 MCP 并使用返回的会话编号。')
             with lock:
                 claim_id = hashlib.sha256(session.encode()).hexdigest() if session else None
-                return run(name, args, claim_id)
+                value = run(name, args, claim_id)
+                if session in sessions:
+                    connection.update(last_tool_at=time.time(), client_name=sessions[session])
+                return value
 
         try:
             result = dispatch(message, invoke)
@@ -245,6 +373,10 @@ def mount(app, projects, lock, server):
             return '', 202
         response = jsonify(result)
         if initialize and 'result' in result:
-            sessions.add(session)
+            client = message.get('params', {}).get('clientInfo')
+            name = client.get('name') if isinstance(client, dict) else None
+            with lock:
+                sessions[session] = name[:64] if isinstance(name, str) else None
+                connection.update(last_initialize_at=time.time(), client_name=sessions[session])
             response.headers['Mcp-Session-Id'] = session
         return response
