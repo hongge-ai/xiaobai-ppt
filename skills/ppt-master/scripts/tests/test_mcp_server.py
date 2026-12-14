@@ -37,6 +37,8 @@ class McpTests(unittest.TestCase):
         response = self.client.post('/mcp', json={'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
                                                    'params': {'protocolVersion': version}})
         self.assertEqual(response.json['result']['protocolVersion'], version)
+        self.assertEqual(response.json['result']['serverInfo']['version'],
+                         self.client.get('/api/health').json['version'])
         self.headers = {'Mcp-Session-Id': response.headers['Mcp-Session-Id']}
 
     def rpc(self, method, **params):

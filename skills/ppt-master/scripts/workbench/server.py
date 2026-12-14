@@ -1180,7 +1180,7 @@ def create_app(
     watchdog = threading.Thread(target=_idle_watchdog, daemon=True)
     watchdog.start()
 
-    mcp_protocol.mount(app, projects_path, dispatch_lock, sys.modules[__name__])
+    mcp_protocol.mount(app, projects_path, dispatch_lock, sys.modules[__name__], version)
 
     @app.route('/api/shutdown', methods=['POST'])
     def shutdown():

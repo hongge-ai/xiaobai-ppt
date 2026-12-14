@@ -49,13 +49,13 @@ def error(code, message, ident=None):
     return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': code, 'message': message}}
 
 
-def dispatch(msg, call_tool):
+def dispatch(msg, call_tool, app_version):
     if isinstance(msg, list):
         if not msg:
             return error(-32600, '请至少发送一个请求。')
         responses = []
         for item in msg:
-            reply = dispatch(item, call_tool) if isinstance(item, dict) else error(-32600, '请求格式有误，请重新连接 MCP。')
+            reply = dispatch(item, call_tool, app_version) if isinstance(item, dict) else error(-32600, '请求格式有误，请重新连接 MCP。')
             if reply is not None:
                 responses.append(reply)
         return responses or None
@@ -73,7 +73,7 @@ def dispatch(msg, call_tool):
     if method == 'initialize':
         version = params.get('protocolVersion')
         result = {'protocolVersion': version if version in VERSIONS else VERSIONS[0],
-                  'capabilities': {'tools': {}}, 'serverInfo': {'name': 'xiaobai-ppt', 'version': '1.0'}}
+                  'capabilities': {'tools': {}}, 'serverInfo': {'name': 'xiaobai-ppt', 'version': app_version}}
     elif method == 'ping':
         result = {}
     elif method == 'tools/list':
@@ -218,7 +218,7 @@ def delivery_exports(project, exports):
 OWNER_TOOLS = ('finish_task', 'report_progress', 'submit_outline', 'ask_user')
 
 
-def mount(app, projects, lock, server):
+def mount(app, projects, lock, server, app_version):
     sessions = {}
     connection = app.extensions['xiaobai_connection'] = dict(last_initialize_at=None, last_tool_at=None, client_name=None)
 
@@ -364,7 +364,7 @@ def mount(app, projects, lock, server):
                 return value
 
         try:
-            result = dispatch(message, invoke)
+            result = dispatch(message, invoke, app_version)
         except Exception:
             app.logger.exception('MCP dispatcher failed')
             ident = message.get('id') if isinstance(message, dict) else None
