@@ -19,6 +19,12 @@ export function resolveHomeDir(customDir) {
 }
 
 export function appDirFor(homeDir) {
+  const file = path.join(homeDir, 'installation.json');
+  if (fs.existsSync(file)) {
+    const { appDir } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!path.isAbsolute(appDir)) throw new Error(`安装记录损坏，请检查 ${file}`);
+    return appDir;
+  }
   return path.join(homeDir, 'app');
 }
 
@@ -108,6 +114,8 @@ export function buildUvEnv(appDir) {
   return env;
 }
 
+class WorkspaceMismatch extends Error {}
+
 export async function readWorkbenchHealth(appDir) {
   const lockPath = path.join(appDir, 'projects', '.workbench', 'workbench.lock');
   if (!fs.existsSync(lockPath)) return null;
@@ -119,11 +127,18 @@ export async function readWorkbenchHealth(appDir) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2000);
     try {
-      const res = await fetch(`${url}/api/health`, { signal: controller.signal });
+      const res = await fetch(`${url}/api/health`, { signal: controller.signal, redirect: 'error' });
       if (!res.ok) return null;
       const health = await res.json();
       if (health?.service !== 'workbench' || health?.pid !== lock.pid) return null;
+      const samePath = (actual, expected) => actual && path.relative(
+        fs.realpathSync(actual), fs.realpathSync(expected),
+      ) === '';
+      if (!samePath(health.repo_root, appDir) || !samePath(health.projects_root, path.join(appDir, 'projects'))) {
+        throw new WorkspaceMismatch('运行中的工作台路径不一致，请检查安装位置。');
+      }
       return {
+        version: health.version,
         url,
         port,
         mcpHttpUrl: health.mcp_http_url || `${url}/mcp`,
@@ -133,7 +148,8 @@ export async function readWorkbenchHealth(appDir) {
     } finally {
       clearTimeout(timer);
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof WorkspaceMismatch) throw err;
     return null;
   }
 }

@@ -2042,7 +2042,7 @@
       "accepted": [
         {
           "field": "image_ai_path",
-          "owner_fingerprint": "29f97cdb0797",
+          "owner_fingerprint": "39d0772c7795",
           "projections": [
             {
               "path": "skills/ppt-master/references/confirm-surface.md",
@@ -2176,6 +2176,10 @@
       {
         "glob": "skills/ppt-master/scripts/docs/workbench.md",
         "reason": "Workbench server, task file-bus, and template market reference; the routing row loads it on demand when a submitted workbench task is processed."
+      },
+      {
+        "glob": "skills/ppt-master/scripts/docs/mcp_server.md",
+        "reason": "MCP server protocol and tool reference for maintainers; workbench agents reach the tools through the live MCP endpoint, not by reading this file."
       },
       {
         "glob": "skills/ppt-master/scripts/docs/agent_bridge.md",

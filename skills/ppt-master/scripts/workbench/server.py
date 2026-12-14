@@ -37,17 +37,19 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 from typing import Optional
 
@@ -66,7 +68,7 @@ from apply_template import (  # noqa: E402
     read_template_install,
     snapshot_template_roots,
 )
-from workbench import mcp_protocol  # noqa: E402
+from workbench import client_setup, mcp_protocol  # noqa: E402
 from workbench.image_progress import project_image_progress  # noqa: E402
 from workbench.powerpoint_preview import PreviewRenderer  # noqa: E402
 from slide_roster import discover_slide_svgs  # noqa: E402
@@ -127,6 +129,7 @@ USER_DOMAIN_FIELDS = (
     'created_at',
     'updated_at',
     'submitted_at',
+    'cancelled_at',
     'display_title',
     'topic',
     'example_id',
@@ -367,6 +370,7 @@ def _default_task(task_id: str, topic: str, display_title: Optional[str]) -> dic
         'task_id': task_id,
         'created_at': now,
         'submitted_at': None,
+        'cancelled_at': None,
         'updated_at': now,
         'display_title': display_title,
         'topic': topic,
@@ -452,9 +456,7 @@ def _apply_user_patch(task: dict, payload: object) -> Optional[str]:
         example = _examples().get(example_id) if isinstance(example_id, str) else None
         if example is None:
             return '未知示例'
-        if task.get('example_id') and example_id != task['example_id']:
-            return 'the selected example cannot be changed on this draft'
-        if not task.get('example_id'):
+        if example_id != task.get('example_id'):
             task['example_id'] = example_id
             task['params']['canvas'] = example['canvas']
     if 'topic' in payload:
@@ -559,11 +561,20 @@ def _uploads_listing(task_dir: Path) -> list:
         if not path.is_file():
             continue
         try:
-            size = path.stat().st_size
+            size = mcp_protocol.material_size(path)
         except OSError:
             continue
         listed.append({'name': path.name, 'size': size})
     return listed
+
+
+def _materials(task: dict, task_dir: Path, runtime: Optional[dict]) -> list[dict]:
+    """Track the submission snapshot even after import-sources moves the originals."""
+    if not task.get('submitted_at'):
+        return [dict(item, status='staged') for item in _uploads_listing(task_dir)]
+    project = Path(runtime['project_dir']) if runtime else None
+    handoff = mcp_protocol.material_handoff(task, task_dir / UPLOADS_DIR_NAME, project)
+    return [{key: item[key] for key in ('name', 'size', 'status')} for item in handoff['materials']]
 
 
 def _list_project_views(projects_root: Path) -> list:
@@ -625,10 +636,17 @@ def _resolve_project_path(projects_root: Path, slug: str) -> tuple[Optional[Path
 
 def _derived_state(task: dict, runtime: Optional[dict]) -> str:
     """Derive the task state: user facts first, then the run's own view."""
+    if task.get('cancelled_at'):
+        return 'cancelled'
     if not task.get('submitted_at'):
         return 'draft'
     if not runtime:
         return 'submitted'
+    if (runtime.get('view') or {}).get('state') == 'done' and task.get('example_id'):
+        project = Path(runtime['project_dir'])
+        exports = _file_listing(project / 'exports', _EXPORT_NAME_RE)
+        if not mcp_protocol.delivery_exports(project, exports):
+            return 'failed'
     return {
         'idle': 'submitted',
         'running': 'processing',
@@ -666,6 +684,7 @@ def _runtime_summary(runtime: Optional[dict]) -> dict:
         'blocking': view.get('blocking'),
         'error': view.get('error'),
         'updated_at': view.get('updated_at'),
+        'lease_expires_at': view.get('lease_expires_at'),
     }
 
 
@@ -884,6 +903,10 @@ def _task_progress_payload(task: dict, runtime: Optional[dict]) -> dict:
         reverse=True,
     )
 
+    if task.get('example_id') and view.get('state') == 'done':
+        payload['exports'] = mcp_protocol.delivery_exports(project_path, payload['exports'])
+        if not payload['exports']:
+            payload['delivery_error'] = '找不到与确认大纲一致的有效成品，请让助手重新导出。'
     session_file = project_path / 'confirm_ui' / 'session.json'
     try:
         session = _read_json_object(session_file, retries=0)
@@ -1107,6 +1130,8 @@ def create_app(
     projects_path = Path(projects_root).resolve()
     runtime_dir = _workbench_dir(projects_path)
     instance = secrets.token_hex(16)
+    manifest = _SKILL_DIR.parent.parent / 'pyproject.toml'
+    version = tomllib.loads(manifest.read_text('utf-8'))['project']['version'] if manifest.is_file() else 'unknown'
     dispatch_lock = threading.RLock()
     previews = PreviewRenderer(runtime_dir / 'page-previews')
 
@@ -1180,6 +1205,7 @@ def create_app(
             'status': 'ok',
             'service': 'workbench',
             'instance': instance,
+            'version': version,
             'mcp_http_url': request.host_url + 'mcp',
             'pid': os.getpid(),
             'repo_root': str(_repo_root(projects_path)),
@@ -1188,6 +1214,33 @@ def create_app(
         })
         resp.headers['Cache-Control'] = 'no-store'
         return resp
+
+    client_lock = threading.Lock()
+
+    @app.get('/api/assistants')
+    def assistants():
+        entry = client_setup.ENTRY.copy()
+        if projects_path != DEFAULT_PROJECTS_ROOT:
+            entry['args'] = [*entry['args'], '--projects-root', str(projects_path)]
+        response = jsonify(clients=client_setup.list_clients(),
+                           connection=app.extensions.get('xiaobai_connection', {}),
+                           stdio=entry, http_url=request.host_url + 'mcp',
+                           version=version, projects_root=str(projects_path))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @app.post('/api/assistants/<client_id>/<any(configure,restore):action>')
+    def change_assistant(client_id: str, action: str):
+        if request.headers.get('Origin') != request.host_url.rstrip('/') or not request.is_json:
+            return jsonify(error='请从本机工作台连接助手。'), 403
+        with client_lock:
+            if action == 'configure' and projects_path != DEFAULT_PROJECTS_ROOT:
+                return jsonify(error='当前使用独立项目目录，请复制下方专用配置连接。'), 409
+            change = client_setup.configure_client if action == 'configure' else client_setup.restore_client
+            result = change(client_id)
+        if not result['ok']:
+            return jsonify(**result, error=result['message']), 409
+        return jsonify(result)
 
     image_settings_lock = threading.Lock()
 
@@ -1372,11 +1425,69 @@ def create_app(
             task = _normalize_task(_read_json_object(task_file))
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             return None, task_dir, (jsonify({'error': f'invalid task.json: {exc}'}), 500)
+        if task.get('cancelled_at') and request.endpoint in {
+            'put_task_outline', 'revise_task_outline', 'confirm_task_outline', 'answer_task_request',
+        }:
+            return None, None, (jsonify(error='任务已取消，请复制为新草稿后继续。'), 409)
         return task, task_dir, None
 
     def _runtime_for(task_id: str) -> Optional[dict]:
         """Return the project run view bound to this task, if any."""
         return _runtime_index(projects_path).get(task_id)
+
+    def task_write(fn):
+        @wraps(fn)
+        def serialized(task_id, **kwargs):
+            with dispatch_lock:
+                return fn(task_id, **kwargs)
+        return serialized
+
+    @app.post('/api/tasks/<task_id>/<any(withdraw,cancel,copy):action>')
+    @task_write
+    def change_task(task_id: str, action: str):
+        task, task_dir, error = _load_task_or_abort(task_id)
+        if error:
+            return error
+        runtime = _runtime_for(task_id)
+        status = _derived_state(task, runtime)
+        if action == 'copy':
+            example = _examples().get(task.get('example_id'))
+            if not example:
+                return jsonify(error='请先选择一个可用的示例。'), 409
+            materials = _materials(task, task_dir, runtime)
+            missing = [item['name'] for item in materials if item['status'] == 'missing']
+            if missing:
+                return jsonify(error='无法复制，找不到原始材料：' + '、'.join(missing)), 409
+            draft = _create_task_record(projects_path, example, task)
+            destination = _task_dir_path(projects_path, draft['task_id'])
+            try:
+                for item in materials:
+                    folder = (Path(runtime['project_dir']) / 'sources' if item['status'] == 'imported'
+                              else task_dir / UPLOADS_DIR_NAME)
+                    source = folder / item['name']
+                    if source.is_symlink() or not source.is_file():
+                        raise OSError('Missing source')
+                    shutil.copyfile(source, destination / UPLOADS_DIR_NAME / source.name)
+            except OSError:
+                shutil.rmtree(destination, ignore_errors=True)
+                return jsonify(error='复制材料失败，请检查原文件和磁盘空间。'), 409
+            return jsonify(task_id=draft['task_id'], status='draft'), 201
+        if action == 'withdraw':
+            if status != 'submitted' or runtime or _assignment_for(projects_path, task_id):
+                return jsonify(error='助手已接手或任务状态已变化，请刷新查看。'), 409
+            task.update(submitted_at=None, uploads=[])
+        else:
+            if status not in ('submitted', 'processing', 'interrupted', 'failed'):
+                return jsonify(error='当前任务无法取消，请刷新查看。'), 409
+            if status == 'processing':
+                try:
+                    agent_bridge.end_run(Path(runtime['project_dir']), 'aborted')
+                except agent_bridge.BridgeError:
+                    return jsonify(error='制作状态已变化，请刷新后重试。'), 409
+            task['cancelled_at'] = _now_iso()
+        task['updated_at'] = _now_iso()
+        write_json_atomic(task_dir / TASK_FILE_NAME, task)
+        return jsonify(task_id=task_id, status=_derived_state(task, runtime))
 
     @app.route('/api/tasks/<task_id>', methods=['GET'])
     def get_task(task_id: str):
@@ -1390,6 +1501,7 @@ def create_app(
         payload['runtime'] = _runtime_summary(runtime)
         payload['attention'] = _task_attention(task, payload['status'], runtime)
         payload['uploads_present'] = _uploads_listing(task_dir)
+        payload['materials'] = _materials(task, task_dir, runtime)
         payload['assignment'] = _assignment_for(projects_path, task_id)
         if payload['status'] in ('failed', 'interrupted'):
             payload['agent_hint'] = RESUME_HINT_TEMPLATE.format(task_id=task_id)
@@ -1404,6 +1516,7 @@ def create_app(
         return resp
 
     @app.route('/api/tasks/<task_id>', methods=['PATCH'])
+    @task_write
     def patch_task(task_id: str):
         """Merge user-domain edits; only the title survives submission.
 
@@ -1430,29 +1543,38 @@ def create_app(
     @app.route('/api/tasks/<task_id>/uploads', methods=['POST'])
     def upload_files(task_id: str):
         """Stage raw source material files; never converts anything."""
-        task, task_dir, error = _load_task_or_abort(task_id)
-        if error:
-            return error
-        if task.get('submitted_at'):
-            return jsonify({'error': '请在草稿阶段上传文件。'}), 409
-        files = list(request.files.values()) if request.files else []
+        files = [(storage, _sanitize_upload_name(storage.filename))
+                 for _, storage in request.files.items(multi=True)]
         if not files:
-            return jsonify({'error': '请先选择要上传的文件。'}), 400
-        uploads_dir = task_dir / UPLOADS_DIR_NAME
-        uploads_dir.mkdir(parents=True, exist_ok=True)
-        saved = []
-        for storage in files:
-            name = _sanitize_upload_name(storage.filename)
-            if not name:
-                return jsonify({'error': f'invalid file name: {storage.filename!r}'}), 400
-            target = _unique_upload_path(uploads_dir, name)
-            storage.save(target)
-            saved.append({'name': target.name, 'size': target.stat().st_size})
-        task['updated_at'] = _now_iso()
-        write_json_atomic(task_dir / TASK_FILE_NAME, task)
-        return jsonify({'uploads': saved}), 201
+            return jsonify(error='请先选择要上传的文件。'), 400
+        if any(not name for _, name in files):
+            return jsonify(error='文件名无效，本次未上传任何文件，请重命名后重试。'), 400
+        with dispatch_lock:
+            task, task_dir, error = _load_task_or_abort(task_id)
+            if error:
+                return error
+            if task.get('submitted_at'):
+                return jsonify(error='请在草稿阶段上传文件。'), 409
+            uploads_dir = task_dir / UPLOADS_DIR_NAME
+            written = []
+            try:
+                uploads_dir.mkdir(parents=True, exist_ok=True)
+                for storage, name in files:
+                    target = _unique_upload_path(uploads_dir, name)
+                    with target.open('xb') as output:
+                        written.append(target)
+                        storage.save(output)
+                saved = [{'name': path.name, 'size': mcp_protocol.material_size(path)} for path in written]
+                task['updated_at'] = _now_iso()
+                write_json_atomic(task_dir / TASK_FILE_NAME, task)
+            except OSError:
+                for path in written:
+                    path.unlink(missing_ok=True)
+                return jsonify(error='未能保存这批材料，请检查文件名和磁盘空间后重试。'), 500
+        return jsonify(uploads=saved), 201
 
     @app.route('/api/tasks/<task_id>/uploads/<path:name>', methods=['DELETE'])
+    @task_write
     def delete_upload(task_id: str, name: str):
         """Remove one staged upload; rejected once the task is submitted."""
         task, task_dir, error = _load_task_or_abort(task_id)
@@ -1473,6 +1595,7 @@ def create_app(
         return jsonify({'status': 'ok'})
 
     @app.route('/api/tasks/<task_id>/submit', methods=['POST'])
+    @task_write
     def submit_task(task_id: str):
         """Freeze the user domain and hand the task to the waiting agent."""
         task, task_dir, error = _load_task_or_abort(task_id)
@@ -1509,6 +1632,7 @@ def create_app(
             return error
         runtime = _runtime_for(task_id)
         payload = _task_progress_payload(task, runtime)
+        payload['materials'] = _materials(task, _task_dir, runtime)
         if runtime and request.args.get('preview') == '1':
             payload['page_preview'] = previews.view(Path(runtime['project_dir']), payload['slides'], payload['exports'])
         payload['assignment'] = _assignment_for(projects_path, task_id)
@@ -1540,6 +1664,12 @@ def create_app(
         path = (directory / name).resolve()
         if path.parent != directory or path.name != name or not path.is_file():
             return jsonify(error='交付文件不存在'), 404
+        if _runtime['view'].get('state') == 'done':
+            task, _, error = _load_task_or_abort(task_id)
+            if error:
+                return error
+            if task.get('example_id') and not mcp_protocol.delivery_exports(project_path, [{'name': name}]):
+                return jsonify(error='该文件已失效，请刷新页面后选择最新的成品。'), 409
         if action == 'download':
             return send_from_directory(directory, name, as_attachment=True)
         if not request.is_json or request.headers.get('Origin') != request.host_url.rstrip('/'):
@@ -1579,12 +1709,14 @@ def create_app(
         return send_from_directory(project_path / 'images', filename)
 
     @app.route('/api/tasks/<task_id>/requests/<req_id>', methods=['POST'])
+    @task_write
     def answer_task_request(task_id: str, req_id: str):
         """Answer one inbox request through the task the browser is looking at."""
         project_path, _runtime, error = _project_or_abort(task_id)
         if error:
             return error
-        return _answer(project_path, req_id)
+        _, _, error = _load_task_or_abort(task_id)
+        return error or _answer(project_path, req_id)
 
     @app.route('/api/tasks/<task_id>/outline', methods=['GET'])
     def get_task_outline(task_id: str):
@@ -1614,6 +1746,7 @@ def create_app(
         return resp
 
     @app.route('/api/tasks/<task_id>/outline', methods=['PUT'])
+    @task_write
     def put_task_outline(task_id: str):
         """Save direct user edits (text changes, add/delete/reorder slides) to outline.md."""
         task, task_dir, error = _load_task_or_abort(task_id)
@@ -1644,6 +1777,7 @@ def create_app(
         return jsonify(view)
 
     @app.route('/api/tasks/<task_id>/outline/revise', methods=['POST'])
+    @task_write
     def revise_task_outline(task_id: str):
         """Submit a batch of inline highlight comments / global notes for AI revision."""
         _task, _task_dir, error = _load_task_or_abort(task_id)
@@ -1667,6 +1801,7 @@ def create_app(
         return jsonify(view)
 
     @app.route('/api/tasks/<task_id>/outline/confirm', methods=['POST'])
+    @task_write
     def confirm_task_outline(task_id: str):
         """Freeze outline.md as the confirmed content baseline and unlock Step 2."""
         task, task_dir, error = _load_task_or_abort(task_id)
@@ -1993,6 +2128,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     # Repository-level mutual exclusion: refuse duplicate launches. Stale
     # locks (dead pid) are overwritten by _claim_lock.
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
     existing = _claim_lock(lock_file, port)
     if existing:
         logger.error(

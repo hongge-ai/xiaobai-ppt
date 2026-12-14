@@ -8,7 +8,6 @@ import io
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -324,32 +323,3 @@ class TemplatePreviewTests(unittest.TestCase):
             self.assertEqual(code, 0, output.getvalue())
             self.assertIn('2 master(s)', output.getvalue())
             self.assertIn('typed', output.getvalue())
-
-
-class TemplateBrowserTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which('node'), 'Node.js is needed for the frontend behavior check')
-    def test_n5_explicit_checkboxes_expand_roots_and_reject_kind_conflicts(self) -> None:
-        stage2_path = (SCRIPTS_DIR / 'workbench' / 'static' / 'stage2_confirm.js').resolve()
-        script = f'''
-const assert = require('node:assert/strict');
-global.window = {{}};
-require({json.dumps(str(stage2_path))});
-const helpers = global.window.WorkbenchConfirmView._stage1Helpers;
-const explicit = [
-    {{key: 'b', kind: 'brand', workspace_root: '/one'}},
-    {{key: 's', kind: 'style', workspace_root: '/one'}},
-    {{key: 'l', kind: 'layout', workspace_root: '/two'}},
-    {{key: 'x', kind: 'layout', workspace_root: '/conflict'}}
-];
-const groups = helpers.groupExplicitByWorkspace(explicit);
-assert.equal(groups.length, 3);
-assert.deepEqual(groups[0].keys, ['b', 's']);
-assert.deepEqual(groups[1].keys, ['l']);
-assert.deepEqual(groups[2].keys, ['x']);
-assert.equal(helpers.validateTemplateSelection('templates', ['b', 's'], explicit).valid, true);
-assert.equal(helpers.validateTemplateSelection('templates', ['b', 's', 'l'], explicit).valid, true);
-assert.equal(helpers.validateTemplateSelection('templates', ['b', 's', 'l', 'x'], explicit).valid, false);
-assert.equal(helpers.validateTemplateSelection('free_design', ['b', 's', 'l', 'x'], explicit).valid, true);
-'''
-        result = subprocess.run(['node', '-e', script], capture_output=True, text=True, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr)

@@ -4,6 +4,14 @@
 
 ---
 
+## Who is Xiaobai PPT for?
+
+If you have report notes, training material or a paper and want to review the outline before editing the final slides in PowerPoint, start with [First deck](./getting-started.md). The local workbench handles examples, inputs, outline review, preview and delivery. It does not host a model or automatically send submitted tasks to an assistant.
+
+Bring your own AI assistant. MCP conveys tasks and status; slide production also needs local file and command access. Local project storage does not imply offline or free providers, or that every picture becomes editable shapes. Template creation, native editing and media workflows are advanced topics, not home page steps.
+
+## Advanced reference: upstream workflow principles
+
 This document defines PPT Master's long-term product position and the test for adding, retaining, or removing capabilities. It is a product policy, not a feature list or execution manual.
 
 This English file is the canonical policy source. The [Chinese version](./zh/project-positioning.md) is a synchronized translation, not an independent policy; update both in the same change.

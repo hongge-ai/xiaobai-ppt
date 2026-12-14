@@ -1,6 +1,6 @@
 {
   "name": "xiaobai-ppt",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Xiaobai PPT (小白 PPT) — one-line npx installer, local Workbench launcher, and unified MCP server.",
   "type": "module",
   "license": "MIT",

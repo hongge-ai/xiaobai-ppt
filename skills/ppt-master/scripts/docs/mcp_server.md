@@ -103,3 +103,28 @@ again to resume the existing project.
 Use the project path returned by the claim for the existing Generate workflow.
 Project file locations, outline confirmation and delivery follow the
 [Workbench contract](workbench.md).
+
+## Material handoff and recovery
+
+`claim_task` returns `uploads_dir`, `sources_dir`, `materials` and
+`material_instructions`. Each submitted file carries its name, size, absolute
+path and status. Pass only `staged` paths to `project_manager.py import-sources
+<project_dir> <paths...> --copy`. Repeat the claim after a partial import.
+Reuse `imported` files and check conversion results; matching names and sizes
+indicate presence, not successful conversion. For `missing` entries (null path),
+check renamed sources or ask the user before proceeding.
+
+`finish_task` with `done` requires a confirmed, unchanged outline and a readable
+PPTX in `exports/` produced after confirmation with the confirmed slide count.
+When SVG pages or a quality report exist, run the final canonical quality check
+with `--json` and export afterwards. The report must pass the exporter's gate
+for the current pages. Rejection keeps the run open for repair and retry;
+`failed` does not require a deliverable. Cancelled tasks cannot be reclaimed
+or updated. Completed task views omit invalid or stale exports.
+
+After a daemon restart, stdio renews its session on an explicit expired-session
+response. It does not replay writes after an uncertain connection failure:
+inspect `list_tasks` or `get_task` before retrying. A new session does not
+inherit claims; reclaim interrupted work when its lease expires. Workbench
+records initialization time, client name and tool activity in memory; this is
+recent activity, not proof of a live connection.

@@ -63,7 +63,7 @@ uv run python skills/ppt-master/scripts/project_manager.py init <project_name>  
 uv run python skills/ppt-master/scripts/project_manager.py import-sources <project_path> <sources...>
 uv run python skills/ppt-master/scripts/project_manager.py validate <project_path>
 uv run python skills/ppt-master/scripts/agent_bridge.py run start --project <project_path> [--task <id>]   # then stage/progress/ask/wait; see scripts/docs/agent_bridge.md
-uv run python skills/ppt-master/scripts/workbench/server.py --daemon                        # the one local web surface: tasks, run, inbox, confirm/preview/spec at /p/<slug>/
+uv run python skills/ppt-master/scripts/workbench/server.py --daemon                        # the one local web surface: tasks, run, inbox, preview at /p/<slug>/preview/
 uv run python skills/ppt-master/scripts/icon_sync.py <project_path> <lib/name> [...]        # missing names -> non-zero = re-pick
 uv run python skills/ppt-master/scripts/confirm_ui/wait.py <project_path> --stage stage1    # blocks until the workbench page confirms
 uv run python skills/ppt-master/scripts/analyze_images.py <project_path>/images

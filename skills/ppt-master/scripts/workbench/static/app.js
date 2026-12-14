@@ -10,7 +10,7 @@
   }
 
   var STATUS_LABELS = {
-    draft: '草稿', submitted: '待处理', processing: '生成中',
+    cancelled: '已取消', draft: '草稿', submitted: '待处理', processing: '生成中',
     interrupted: '已中断', done: '已完成', failed: '失败', error: '损坏'
   };
   var ATTENTION_LABELS = {example: '待你补选示例', outline: '待你确认大纲', template: '待你选择模板', plan: '待你确认方案', answer: '待你回答'};
@@ -149,7 +149,7 @@
 
   function railItem(task, activeId) {
     var title = task.display_title || task.topic || task.task_id;
-    var meta = ATTENTION_LABELS[task.attention] || (task.status === 'draft' ? '待配置' : '');
+    var meta = ATTENTION_LABELS[task.attention] || (STATUS_LABELS[task.status] || '');
     return '<a class="rail-item' + (task.task_id === activeId ? ' is-active' : '') +
       '" href="#/task/' + enc(task.task_id) + '">' +
       '<span class="rail-title"><i class="dot dot-' + esc(task.status) + '"></i>' +
@@ -158,6 +158,7 @@
       '</a>';
   }
 
+  var hasTasks;
   var lastRailHtml = null;
   var railRequest = 0;
   function refreshRail() {
@@ -167,12 +168,15 @@
       setConn(false);
       var list = $('#rail-list');
       if (!list) return;
+      hasTasks = data.tasks.length > 0;
+      if ($('#start-guide')) $('#start-guide').hidden = hasTasks;
       var count = $('#rail-count');
       if (count) count.textContent = data.tasks.length ? String(data.tasks.length) : '';
-      var activeId = parseHash().taskId;
+      var parsed = parseHash();
+      var activeId = parsed.taskId || parsed.query.get('draft');
       var html = data.tasks.length
         ? data.tasks.map(function (task) { return railItem(task, activeId); }).join('')
-        : '<div class="rail-empty">还没有任务</div>';
+        : '<div class="rail-empty">选好示例后，草稿会保存在这里</div>';
       if (html !== lastRailHtml) list.innerHTML = html;
       lastRailHtml = html;
     }).catch(function () {
@@ -209,94 +213,148 @@
       esc(model.topic || '') + '</textarea></label><div class="field"><span>参考材料</span>' +
       '<ul class="list" id="upload-list">' + uploadRows(model.uploads_present || []) + '</ul>' +
       '<button class="btn" id="upload-btn" type="button">上传文件</button><input id="f-files" type="file" multiple hidden></div>' +
-      '<button class="btn btn-primary" id="submit-btn" type="button">生成大纲</button></div>';
+      '<p id="upload-state" role="status">可多选，每批请求上限 200 MB（含上传信息）。</p>' +
+      '<p>提交后，请将任务提示发给 AI 助手来生成大纲。</p><div class="assist-actions">' +
+      '<button class="btn btn-primary" id="submit-btn" type="button">提交并生成大纲</button>' +
+      '<button class="btn" id="copy-draft" type="button"' + (model.task_id ? '' : ' hidden') + '>复制为新草稿</button>' +
+      '<span id="save-state" role="status">' + (model.task_id ? '草稿已恢复' : '输入后自动保存草稿') + '</span>' +
+      '<button class="btn btn-small" id="retry-save" hidden>重试保存</button></div></div>';
   }
 
-  function formValues(model) {
-    return {topic: $('#f-topic').value.trim(), example_id: model.example.id};
-  }
+  function wireDraft(model) {
+    var pane = $('#pane'), input = $('#f-topic'), picker = $('#f-files');
+    var submit = $('#submit-btn'), copy = $('#copy-draft'), upload = $('#upload-btn');
+    var state = $('#save-state'), retry = $('#retry-save'), list = $('#upload-list'), feedback = $('#upload-state');
+    var dirty = false;
+    window.onbeforeunload = function (event) {
+      if (dirty && pane.isConnected) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    var timer, revision = 0, queue = Promise.resolve(), uploads = model.uploads_present || [];
+    var savedTopic = model.topic || '';
+    function path() { return '/api/tasks/' + enc(model.task_id); }
 
-  function createTaskFromForm(model) {
-    return api('POST', '/api/tasks', formValues(model)).then(function (data) {
-      model.task_id = data.task_id;
-      return data.task_id;
-    });
-  }
-
-  function wireUploads(model) {
-    var pane = $('#pane');
-
-    function refreshUploads(taskId) {
-      return api('GET', '/api/tasks/' + enc(taskId)).then(function (task) {
-        var list = pane.querySelector('#upload-list');
-        if (list) list.innerHTML = uploadRows(task.uploads_present || []);
-        wireDeletes(taskId);
+    // Serialize creation and edits so a file selection or submit cannot race autosave.
+    function save() {
+      window.clearTimeout(timer);
+      var topic = input.value.trim(), current = ++revision;
+      state.textContent = '正在保存…';
+      state.className = '';
+      retry.hidden = true;
+      queue = queue.catch(function () {}).then(async function () {
+        var values = {topic: topic, example_id: model.example.id};
+        if (!model.task_id) {
+          model.task_id = (await api('POST', '/api/tasks', values)).task_id;
+          if (pane.isConnected && parseHash().compose) {
+            window.history.replaceState(null, '', '#/example/' + enc(model.example.id) + '/make?draft=' + enc(model.task_id));
+          }
+          var back = $('#draft-back');
+          if (pane.isConnected && back) back.href = '#/example/' + enc(model.example.id) + '?draft=' + enc(model.task_id);
+          copy.hidden = false;
+        } else if (savedTopic !== topic || model.example_id !== model.example.id) {
+          await api('PATCH', path(), values);
+        }
+        savedTopic = topic;
+        model.example_id = model.example.id;
+        if (current === revision) {
+          dirty = false;
+          state.textContent = '草稿已保存';
+        }
+        refreshRail();
+      }).catch(function (error) {
+        if (current === revision) {
+          state.className = 'problem';
+          state.textContent = '草稿未保存：' + error.message;
+          retry.hidden = false;
+        }
+        throw error;
+      });
+      return queue;
+    }
+    function autosave() { save().catch(function () {}); }
+    input.oninput = function () {
+      window.clearTimeout(timer);
+      revision++;
+      dirty = true;
+      state.textContent = '等待保存…';
+      timer = window.setTimeout(autosave, 500);
+    };
+    retry.onclick = autosave;
+    function lock(value) {
+      submit.disabled = copy.disabled = upload.disabled = retry.disabled = value;
+      list.querySelectorAll('[data-del-upload]').forEach(function (button) { button.disabled = value; });
+    }
+    async function refreshFiles() {
+      uploads = (await api('GET', path())).uploads_present || [];
+      list.innerHTML = uploadRows(uploads);
+      wireDeletes();
+      refreshRail();
+    }
+    function wireDeletes() {
+      list.querySelectorAll('[data-del-upload]').forEach(function (button) {
+        button.onclick = async function () {
+          lock(true);
+          try {
+            await api('DELETE', path() + '/uploads/' + enc(button.dataset.delUpload));
+            await refreshFiles();
+            feedback.className = '';
+            feedback.textContent = '已删除，剩余 ' + uploads.length + ' 个文件';
+          } catch (error) { toast(error.message, true); }
+          finally { lock(false); }
+        };
       });
     }
-
-    function wireDeletes(taskId) {
-      Array.prototype.forEach.call(pane.querySelectorAll('[data-del-upload]'), function (button) {
-        button.addEventListener('click', function () {
-          api('DELETE', '/api/tasks/' + enc(taskId) + '/uploads/' +
-            enc(button.getAttribute('data-del-upload')))
-            .then(function () { return refreshUploads(taskId); })
-            .catch(function (error) { toast('删除失败：' + error.message, true); });
-        });
-      });
-    }
-
-    $('#upload-btn').addEventListener('click', function () { $('#f-files').click(); });
-    $('#f-files').addEventListener('change', function (event) {
-      var files = Array.prototype.slice.call(event.target.files || []);
+    wireDeletes();
+    upload.onclick = function () { picker.click(); };
+    picker.onchange = async function () {
+      var files = Array.from(picker.files);
+      picker.value = '';
       if (!files.length) return;
-      var submitButton = $('#submit-btn');
-      var uploadButton = $('#upload-btn');
-      submitButton.disabled = uploadButton.disabled = true;
-      var ready = model.task_id ? Promise.resolve(model.task_id) : createTaskFromForm(model);
-      ready.then(function (taskId) {
+      lock(true);
+      feedback.className = '';
+      feedback.textContent = '正在上传 ' + files.length + ' 个文件…';
+      try {
+        var limit = '每批请求上限 200 MB，请分批或压缩后重试。';
+        if (files.reduce(function (total, file) { return total + file.size; }, 0) >= 200 * 1024 * 1024) throw new Error(limit);
+        await save();
         var form = new FormData();
         files.forEach(function (file) { form.append('files', file); });
-        return fetch('/api/tasks/' + enc(taskId) + '/uploads', { method: 'POST', body: form })
-          .then(function (response) {
-            if (!response.ok) throw new Error('请检查文件大小并重新上传。');
-            toast('已上传 ' + files.length + ' 个文件');
-            return refreshUploads(taskId);
-          });
-      }).catch(function (error) {
-        toast('上传失败，请检查连接和文件大小后重试。', true);
-      }).finally(function () {
-        submitButton.disabled = uploadButton.disabled = false;
-      });
-    });
-
-    var taskId = model.task_id;
-    if (taskId) wireDeletes(taskId);
-  }
-
-  function wireSubmit(model) {
-    var submit = $('#submit-btn');
-
-    function persist() {
-      var values = formValues(model);
-      if (!values.topic && !model.task_id) { toast('请填写主题或上传材料', true); return; }
-      submit.disabled = true;
-      var ready = model.task_id
-        ? Promise.resolve(model.task_id)
-        : createTaskFromForm(model);
-      ready.then(function (taskId) {
-        return api('PATCH', '/api/tasks/' + enc(taskId), values).then(function () {
-          return api('POST', '/api/tasks/' + enc(taskId) + '/submit').then(function () {
-            toast('已提交，交给 AI 处理');
-            location.hash = '#/task/' + enc(taskId);
-          });
-        });
-      }).catch(function (error) {
-        submit.disabled = false;
-        if (error) toast('提交失败：' + error.message, true);
-      });
+        var response = await fetch(path() + '/uploads', {method: 'POST', body: form});
+        if (response.status === 413) throw new Error(limit);
+        var data = await response.json();
+        if (!response.ok || !Array.isArray(data.uploads)) throw new Error(data.error || '未收到文件清单，请刷新核对。');
+        var count = data.uploads.length;
+        feedback.className = count === files.length ? '' : 'problem';
+        feedback.textContent = '已上传 ' + count + ' / ' + files.length + ' 个文件' + (count !== files.length ? '，请核对清单并补传。' : '');
+        await refreshFiles();
+      } catch (error) {
+        feedback.className = 'problem';
+        feedback.textContent = '上传未确认：' + (error instanceof TypeError || error instanceof SyntaxError ? '请刷新核对文件清单后重试。' : error.message);
+      } finally { lock(false); }
+    };
+    async function finish(action) {
+      if (action === 'submit' && !input.value.trim() && !uploads.length) {
+        toast('请填写主题或上传材料', true);
+        input.focus();
+        return;
+      }
+      lock(true);
+      input.readOnly = true;
+      try {
+        await save();
+        var result = await api('POST', path() + '/' + action, {});
+        if (!pane.isConnected) return;
+        var target = '#/task/' + enc(action === 'copy' ? result.task_id : model.task_id);
+        if (location.hash === target) route();
+        else location.hash = target;
+      } catch (error) { toast(error.message, true); }
+      finally { lock(false); input.readOnly = false; }
     }
-
-    submit.addEventListener('click', persist);
+    if (model.task_id && model.example_id !== model.example.id) autosave();
+    submit.onclick = function () { return finish('submit'); };
+    copy.onclick = function () { return finish('copy'); };
   }
 
   function exampleImage(example, page) {
@@ -313,9 +371,23 @@
       var items = (await api('GET', '/api/examples')).examples;
       if (location.hash !== hash) return;
       if (!exampleId) {
+        var featured = [
+          'ppt169_pritzker_2026_quick',
+          'ppt169_apollo_photo_essay',
+          'ppt169_goldberg_variations',
+          'ppt169_night_shelf_creative_pitch'
+        ];
+        function priority(item) {
+          var rank = featured.indexOf(item.id);
+          return rank === -1 ? featured.length : rank;
+        }
+        items.sort(function (a, b) { return priority(a) - priority(b); });
         var categories = {business:'商业', technology:'科技', education:'科普与教育', data:'数据',
           culture:'文化', design:'艺术与设计'};
-        workspace.innerHTML = '<h1>精选示例</h1>' +
+        workspace.innerHTML = '<section class="start-guide" id="start-guide"' + (hasTasks === false ? '' : ' hidden') + '>' +
+          '<div><strong>第一次做 PPT？先挑一个喜欢的示例</strong>' +
+          '<p>① 选示例点「做同款」　② 填写主题或上传材料　③ 发送任务提示给 AI 助手　④ 确认大纲并下载 PPTX</p></div>' +
+          '<button class="btn" id="start-connect" aria-haspopup="dialog">连接 AI 助手</button></section><h1>精选示例</h1>' +
           '<div class="example-filters">' +
           '<input type="search" id="example-search" aria-label="搜索示例" placeholder="搜索示例">' +
           '<select id="example-category" aria-label="示例分类"><option value="">全部分类</option>' +
@@ -336,6 +408,7 @@
               e.pages.length + ' 页 · 查看完整示例 →</span></div></a>';
           }).join('') || '<p>没有找到匹配的示例。</p>';
         }
+        $('#start-connect').onclick = openAssistant;
         $('#example-search').oninput = filterExamples;
         $('#example-category').onchange = filterExamples;
         filterExamples();
@@ -345,9 +418,10 @@
       if (!example) throw new Error('示例不存在');
       var prefix = '#/example/' + enc(example.id);
       if (compose) {
-        workspace.innerHTML = '<a href="' + prefix + draftQuery + '">← 返回示例</a><h1>做同款</h1><div id="pane"></div>';
+        workspace.innerHTML = '<a id="draft-back" href="' + prefix + draftQuery + '">← 返回示例</a><h1>做同款</h1><div id="pane"></div>';
         var model = draftId ? await api('GET', '/api/tasks/' + enc(draftId)) : draftModel();
         if (location.hash !== hash) return;
+        if (draftId && model.status !== 'draft') { location.hash = '#/task/' + enc(draftId); return; }
         model.example = example;
         renderForm($('#pane'), model);
         return;
@@ -418,6 +492,11 @@
       renderForm($('#pane'), task);
       return;
     }
+    if (task.status === 'cancelled') {
+      workspace.innerHTML = headerHtml(task) + '<div class="card"><h2>任务已取消</h2><p>要重新制作，请复制为新草稿并提交。</p>' + taskTools(task) + '</div>';
+      wireTaskTools(task);
+      return;
+    }
     if (task.status === 'submitted') {
       workspace.innerHTML = headerHtml(task) +
         '<div id="pane"><div class="loading">加载中…</div></div>';
@@ -425,7 +504,7 @@
       return;
     }
     workspace.innerHTML = headerHtml(task) +
-      '<div id="journey-bar"></div>' +
+      '<div id="progress-tools"></div><div id="journey-bar"></div>' +
       '<div id="step-outline-slot"></div>' +
       '<div id="pane"><div class="loading">加载中…</div></div>';
 
@@ -434,36 +513,156 @@
   }
 
 
-  function renderTakeover(task) {
-    var pane = $('#pane');
-    var relay = task.agent_hint || ('请通过 xiaobai-ppt MCP 领取任务 ' + task.task_id + ' 并完成 PPTX 交付。');
-    api('GET', '/api/health').then(function (health) {
-      if (!pane.isConnected || !location.hash.includes(task.task_id)) return;
-      var stdio = {command: 'uv', args: ['--directory', health.repo_root, 'run', 'python',
-        'skills/ppt-master/scripts/mcp_server.py']};
-      var http = {type: 'http', url: health.mcp_http_url};
-      function snippet(label, value) {
-        return '<pre>' + esc(value) + '</pre><button class="btn" type="button" data-copy>' + label + '</button>';
+  // Connection activity belongs to the workbench, not the selected configuration.
+  function connectionText(connection) {
+    var init = connection.last_initialize_at || 0, tool = connection.last_tool_at || 0;
+    var when = Math.max(init, tool);
+    if (!when) return '尚未连接 · 请检查助手是否启用了小白 PPT 服务。';
+    var state = tool >= init ? '工具已就绪，已收到助手调用' : '已握手，等待首次工具调用';
+    if (Date.now() / 1000 - when > 300) state = '最近没有活动，请重新验证连接';
+    return state + ' · ' + (connection.client_name || 'AI 助手') + ' · ' + new Date(when * 1000).toLocaleString();
+  }
+
+  var assistant = $('#assistants'), choice = $('#client-choice'), assistantData;
+  function showClient() {
+    var client = assistantData.clients.find(function (item) { return item.id === choice.value; });
+    var codex = choice.value === 'codex';
+    $('#client-info').textContent = client ? (client.configured ? '服务已配置' : '服务未配置') + ' · ' +
+      (client.skill_installed ? '技能已安装' : '技能未安装') + (client.detected ? '。一键配置会备份原设置并安装技能。' : '。请先安装并打开助手，或手动配置。') : '请按助手支持的方式手动配置。';
+    $('#configure-client').disabled = !client || !client.detected;
+    $('#restore-client').disabled = !client || !client.has_backup;
+    var entry = assistantData.stdio, url = assistantData.http_url;
+    var table = '[mcp_servers.xiaobai-ppt]\n';
+    $('#stdio-config').textContent = codex ? table + 'command = ' + JSON.stringify(entry.command) + '\nargs = ' + JSON.stringify(entry.args) :
+      JSON.stringify({mcpServers: {'xiaobai-ppt': entry}}, null, 2);
+    $('#http-config').textContent = codex ? table + 'url = ' + JSON.stringify(url) :
+      JSON.stringify({mcpServers: {'xiaobai-ppt': {type: 'http', url: url}}}, null, 2);
+  }
+
+  async function checkAssistant(action) {
+    var message = $('#client-message'), state = $('#connection-state');
+    var selected = choice.value;
+    if (choice.disabled) return;
+    if (action && !window.confirm(action === 'restore' ? '恢复这个助手的配置备份？' : '备份并更新这个助手的 MCP 配置，安装小白 PPT 技能？')) return;
+    choice.disabled = $('#check-client').disabled = $('#configure-client').disabled = $('#restore-client').disabled = true;
+    message.className = '';
+    message.textContent = action ? '正在更新配置…' : '正在检测助手…';
+    try {
+      var result = action && await api('POST', '/api/assistants/' + enc(selected) + '/' + action, {});
+      message.textContent = result ? result.message : '';
+      assistantData = await api('GET', '/api/assistants');
+      var clients = assistantData.clients.slice().sort(function (a, b) { return Number(b.detected) - Number(a.detected); });
+      choice.innerHTML = clients.map(function (item) {
+        return '<option value="' + esc(item.id) + '">' + esc(item.label) + (item.detected ? ' · 已检测到' : ' · 未检测到') + '</option>';
+      }).join('') + '<option value="other">其他 MCP 助手 · 手动配置</option>';
+      if (selected === 'other' || clients.some(function (item) { return item.id === selected; })) choice.value = selected;
+      state.textContent = connectionText(assistantData.connection || {});
+      state.dataset.ready = state.textContent.startsWith('工具已调用') ? 'yes' : 'no';
+      $('#workbench-info').textContent = '版本 ' + assistantData.version + ' · 项目目录 ' + assistantData.projects_root;
+    } catch (error) {
+      message.className = 'problem';
+      message.textContent = error.message;
+      if (!action) {
+        state.dataset.ready = 'no';
+        state.textContent = '检测失败，请重新检测。';
       }
-      pane.innerHTML = '<div class="card"><h2>MCP 连接与接单</h2><p>将任务提示发给已连接的 AI 助手。</p>' +
-        snippet('复制任务提示', relay) + '<details><summary>连接 MCP 服务</summary>' +
-        snippet('复制 stdio 配置', JSON.stringify({mcpServers: {'xiaobai-ppt': stdio}}, null, 2)) +
-        snippet('复制 Streamable HTTP 配置', JSON.stringify({mcpServers: {'xiaobai-ppt': http}}, null, 2)) +
-        '</details></div>';
-      pane.querySelectorAll('[data-copy]').forEach(function (button) {
-        button.onclick = function () {
-          navigator.clipboard.writeText(button.previousElementSibling.textContent)
-            .then(function () { toast('已复制'); }).catch(function () { toast('请选择文本并复制', true); });
-        };
-      });
-    }).catch(function (error) { toast(error.message, true); });
-    poll(4, async function () {
-      var detail = await api('GET', '/api/tasks/' + enc(task.task_id));
-      if (pane.isConnected && detail.status !== task.status) loadTask(task.task_id);
+    } finally {
+      choice.disabled = $('#check-client').disabled = false;
+      if (assistantData) showClient();
+    }
+  }
+
+  function openAssistant() {
+    assistant.showModal();
+    checkAssistant();
+  }
+  $('#connect-ai').onclick = openAssistant;
+  $('#check-client').onclick = function () { checkAssistant(); };
+  $('#configure-client').onclick = function () { checkAssistant('configure'); };
+  $('#restore-client').onclick = function () { checkAssistant('restore'); };
+  choice.onchange = function () { $('#client-message').textContent = ''; showClient(); };
+  assistant.querySelectorAll('[data-snippet]').forEach(function (button) {
+    button.onclick = async function () {
+      var source = document.getElementById(button.dataset.snippet);
+      try {
+        await navigator.clipboard.writeText(source.textContent);
+        $('#client-message').textContent = '已复制';
+      } catch (error) {
+        window.getSelection().selectAllChildren(source);
+        $('#client-message').textContent = '已选中文本，请手动复制。';
+      }
+    };
+  });
+
+  function taskTools(task) {
+    var materials = task.materials || [];
+    var labels = {missing: '找不到原文件', staged: '已上传', imported: '已导入'};
+    function button(action, label) {
+      return '<button class="btn btn-small" data-task-action="' + action + '">' + label + '</button>';
+    }
+    return '<div class="task-tools"><details><summary>参考材料 · ' + materials.length + '</summary>' +
+      (materials.length ? '<ul>' + materials.map(function (item) {
+        return '<li>' + esc(item.name) + ' · ' + esc(fmtSize(item.size)) + ' · ' + esc(labels[item.status]) + '</li>';
+      }).join('') + '</ul>' : '没有上传材料') + '</details>' +
+      (task.status === 'submitted' && !task.assignment ? button('withdraw', '撤回修改') : '') +
+      (['submitted', 'processing', 'failed', 'interrupted'].includes(task.status) ? button('cancel', '取消任务') : '') +
+      button('copy', '复制为新草稿') + '</div>';
+  }
+
+  function wireTaskTools(task) {
+    var controls = document.querySelectorAll('[data-task-action]');
+    controls.forEach(function (button) {
+      button.onclick = async function () {
+        var action = button.dataset.taskAction;
+        if (action === 'cancel' && !window.confirm('确定取消这次制作？已运行的外部操作可能仍会结束。取消后可复制为新草稿。')) return;
+        controls.forEach(function (item) { item.disabled = true; });
+        try {
+          var result = await api('POST', '/api/tasks/' + enc(task.task_id) + '/' + action, {});
+          if (!button.isConnected) return;
+          if (result.task_id === task.task_id) route();
+          else location.hash = '#/task/' + enc(result.task_id);
+        } catch (error) {
+          toast(error.message, true);
+          controls.forEach(function (item) { item.disabled = false; });
+        }
+      };
     });
   }
 
-  // ---------- 3-step journey & Step 1 outline workspace ----------
+  function renderTakeover(task) {
+    var pane = $('#pane');
+    var claimed = task.assignment && task.assignment.phase === 'accepted';
+    var relay = task.agent_hint || ('请通过 xiaobai-ppt MCP 领取任务 ' + task.task_id + ' 并完成 PPTX 交付。');
+    pane.innerHTML = taskTools(task) + '<div class="card handoff">' +
+      (claimed ? '<h2>助手已接手</h2><p>正在等待助手开始制作，无需重复发送任务提示。</p><div class="assist-actions">' :
+        '<h2>等待 AI 助手接手</h2><p>提交不会自动开始制作。复制下方提示，粘贴到已连接的助手对话中并发送，接手后本页会自动显示进度。</p>' +
+        '<pre id="relay">' + esc(relay) + '</pre><div class="assist-actions"><button class="btn btn-primary" id="copy-task">复制任务提示</button>') +
+      '<button class="btn" id="task-connect" aria-haspopup="dialog">连接 AI 助手</button><button class="btn" id="retry-task">刷新状态</button></div>' +
+      '<p role="status" id="handoff-state"></p></div>';
+    wireTaskTools(task);
+    $('#task-connect').onclick = openAssistant;
+    if (!claimed) $('#copy-task').onclick = async function () {
+      try { await navigator.clipboard.writeText(relay); toast('已复制，请粘贴到助手对话中并发送'); }
+      catch (error) { window.getSelection().selectAllChildren($('#relay')); toast('请手动复制已选中的提示', true); }
+    };
+    function activity() {
+      api('GET', '/api/assistants').then(function (data) {
+        if (pane.isConnected) $('#handoff-state').textContent = connectionText(data.connection || {});
+      }).catch(function () { if (pane.isConnected) $('#handoff-state').textContent = '无法检测助手，请刷新状态。'; });
+    }
+    async function update() {
+      var detail = await api('GET', '/api/tasks/' + enc(task.task_id));
+      if (!pane.isConnected) return;
+      setConn(false);
+      if (detail.status !== task.status || JSON.stringify(task.assignment) !== JSON.stringify(detail.assignment)) loadTask(task.task_id);
+      else activity();
+    }
+    activity();
+    $('#retry-task').onclick = function () { update().catch(function (error) { toast(error.message, true); }); };
+    poll(4, update);
+  }
+
+  // ---------- Task journey & Step 1 outline workspace ----------
 
   function naturalJourneyStep(progress) {
     var runtime = (progress && progress.runtime) || {};
@@ -1546,6 +1745,7 @@
   }
 
   function renderFocus(task, kind, query) {
+    window.onbeforeunload = null;
     teardownFocusView();
     stopPoll();
     var toolItem = TOOLS.filter(function (item) { return item[0] === kind; })[0];
@@ -1565,6 +1765,7 @@
   }
 
   function renderProjectFocus(slug, kind, query) {
+    window.onbeforeunload = null;
     teardownFocusView();
     stopPoll();
     refreshRail();
@@ -1591,8 +1792,7 @@
       return;
     }
     pane.innerHTML = formHtml(task);
-    wireUploads(task);
-    wireSubmit(task);
+    wireDraft(task);
   }
 
   function uploadRows(uploads) {
@@ -1625,11 +1825,11 @@
   function stateLine(progress) {
     var runtime = progress.runtime || {};
     var outline = progress.outline || {};
+    if (progress.status === 'interrupted') return '制作已中断';
     if (ATTENTION_LABELS[progress.attention]) return ATTENTION_LABELS[progress.attention];
     if (progress.status === 'done') return '全部页面已交付';
     if (progress.status === 'failed') return '生成失败';
     if (progress.assignment && progress.assignment.phase === 'stopped') return '后台执行已停止';
-    if (progress.status === 'interrupted') return '制作已中断';
     if (outline.status === 'revising') return 'AI 正在按批注修订大纲';
     if (runtime.stage === 'export') return (progress.slides.length ? progress.slides.length + ' 页已生成，' : '') + '正在导出 PPTX';
     if (runtime.stage === 'finalize') return '正在检查已生成的页面';
@@ -1860,9 +2060,18 @@
   }
 
   function syncJourneyView(task, progress, quiet) {
+    if (progress.status === 'cancelled') { route(); return; }
+    var tools = $('#progress-tools');
+    var actions = taskTools(progress);
+    if (tools && tools.dataset.signature !== actions) {
+      tools.dataset.signature = actions;
+      tools.innerHTML = actions;
+      wireTaskTools(task);
+    }
     var activeStep = currentJourneyStep(task, progress);
     renderJourneyBar(task, progress, activeStep);
-    syncOutlineSlot(task, progress, activeStep === 'outline');
+    var stopped = ['failed', 'interrupted'].includes(progress.status);
+    syncOutlineSlot(task, progress, activeStep === 'outline' && (!stopped || !!(progress.outline || {}).exists));
 
     var runtime = progress.runtime || {};
     var headStatus = $('.page-head .status');
@@ -1881,7 +2090,8 @@
     if (progress.status === 'failed' || progress.status === 'interrupted') {
       var relay = progress.agent_hint;
       html += '<div class="card"><h2>' + (progress.status === 'failed' ? '本次制作失败' : '制作连接已中断') +
-        '</h2><p>将以下提示发给 AI 助手即可重试。已经确认的大纲会保留。</p><pre>' + esc(relay) +
+        '</h2>' + (progress.delivery_error ? '<p>' + esc(progress.delivery_error) + '</p>' : '') +
+        '<p>将以下提示发给 AI 助手即可重试。已经确认的大纲会保留。</p><pre>' + esc(relay) +
         '</pre><button type="button" class="btn" data-resume>复制继续制作提示</button></div>';
     }
     if (requests.length) {
@@ -1905,7 +2115,7 @@
               '<button type="button" class="btn btn-small" data-export-action="open" data-file="' +
               esc(file.name) + '">直接打开</button>' +
               '<button type="button" class="btn btn-small btn-primary" data-export-action="save-as" data-file="' +
-              esc(file.name) + '">另存为</button></li>';
+              esc(file.name) + '">下载 PPTX</button></li>';
           }).join('') + '</ul></div>';
       }
 
@@ -1938,6 +2148,7 @@
       var signature = JSON.stringify([
         progress.status,
         progress.attention,
+        progress.materials || [],
         progress.assignment || null,
         (progress.runtime || {}).stage,
         (progress.runtime || {}).updated_at,
@@ -2127,6 +2338,7 @@
   }
 
   function route() {
+    window.onbeforeunload = null;
     teardownFocusView();
     stopPoll();
     closeOutlineBubble();

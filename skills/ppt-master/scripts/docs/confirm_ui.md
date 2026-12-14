@@ -297,7 +297,7 @@ The following fields belong to the Strategist stages, not to the
 template-selection receipt.
 
 - **Enumerable + custom** — canvas / base icons retain blank manual inputs. The base icon field stays single-select: one generic SVG style, Emoji, custom, or none. `simple-icons` is not listed; Strategist prepares actual brand marks from content as needed. Mode and visual style first show three project-specific `custom` values projected from the complete directions, then the full fixed base catalog as conservative single-select alternatives. Selecting a projected card expands its behavior editor in place; edits change only the current value, while the adjusted active whole-direction card exposes an explicit restore action for the authored text.
-- **Visual examples for hard-to-name choices** — the native confirmation view (`workbench/static/stage2_confirm.js`) renders live project-grounded SVG previews via the shared `workbench/static/style_slides.js` renderer for all 18 fixed `visual_style` catalog choices (populated from `outline.md` or Stage-1 communication fields via the read-only `outline_preview` payload, with an on-demand 4-slide zoom modal), and renders real sample SVGs from `templates/icons` for the base `icons` field. Project-specific `custom` direction cards show their authored summary instead of requesting a nonexistent preset asset. These thumbnails and summaries make style and icon-library choices visually comparable before the user locks them. These previews are a confirmation aid only: they do not add fields to recommendation stage files or `result.json`, and they do not replace the later Step 6 live preview.
+- **Visual examples for hard-to-name choices** — the confirmation payload carries the read-only `outline_preview` sample so a client can render project-grounded previews for the fixed `visual_style` catalog choices, and the icon catalog supplies real sample SVGs for the base `icons` field. The Workbench Stage-2 palette that used to render these previews is retired; the payload remains a confirmation aid only: it adds no fields to recommendation stage files or `result.json`, and never replaces the later Step 6 live preview.
 - **Image usage multi-select** — image sources are selected as one or more catalog ids: `ai` = AI-generated, `web` = Web-sourced, `provided` = User-provided, `placeholder` = Placeholder, `none` = No images. `none` is exclusive. A confirmed non-`none` set is the allowed acquisition-source boundary, not a requirement to use every selected source; only explicit `image_notes` wording can require a source, asset, or page role. Recommendation and result values may be a legacy single string, but new files should use an array. When several sources are recommended, write the source ids to `recommend.image_usage` and write the actual usage strategy to `image_notes`, not a custom prose value.
 - **Closed enumerable** — PPT reading mode (`delivery_purpose` compatibility key), generation mode / refine spec, plus AI source only when image usage includes `ai`. These have no Custom box; out-of-catalog values snap back to the recommended option.
 - **Proactive execution booleans** — Final Stage 2 carries top-level `proactive_speaker_notes`, `proactive_custom_animations`, and `proactive_narration_audio` values. Defaults are `true`, `false`, and `false`, respectively. They control what the Agent does proactively only when the user has not explicitly instructed otherwise; the latest explicit user instruction always wins. These three values are raw confirmation evidence: the UI and server neither couple nor rewrite them, and every boolean combination is valid. When narration audio is enabled, Strategist later resolves the effective Speaker Notes outcome to enabled and records `Narration Audio dependency` as its Design Spec provenance. Disabling proactive custom animation does not suppress the Strategist's advisory motion recommendations.
@@ -326,15 +326,14 @@ page. Chat uses the same logical order without fabricating UI receipts.
 
 ### Two confirmations, one page
 
-Both gates live in the workbench task page. Stage 1 is an inline card carrying
-the communication contract, the template/free-design choice (with each
-candidate's real prototype thumbnails), and an optional display-only preview of
-the visual direction. Stage 2 mounts the native confirmation component
-(`workbench/static/stage2_confirm.js`) directly under that card once
-`recommendations.stage2.json` exists: colour, typography, icons, template
-application, page count, image strategy, generation mode. The user still owns
-every one of those values — the Strategist's plan is a proposal until the user
-submits it.
+Both gates keep the same file contract, but Workbench no longer renders a
+standalone Stage-1/Stage-2 palette: its task page confirms the outline and
+answers agent questions, and curated tasks delegate the Stage-1/Stage-2 choices.
+The JSON API still accepts the same Stage-1 submission (communication contract,
+template/free-design choice) and Stage-2 submission (colour, typography, icons,
+template application, page count, image strategy, generation mode) for clients
+that drive the confirmation surface directly. The user owns every one of those
+values — the Strategist's plan is a proposal until it is submitted.
 
 Each stage has its own Strategist-authored file and top-level `"stage"` selector:
 the active, unconfirmed stage may be overwritten any number of times when the

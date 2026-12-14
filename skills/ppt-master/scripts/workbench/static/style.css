@@ -68,7 +68,7 @@ a { color: inherit; }
 .crumb:empty { display: none; }
 
 .conn { margin-left: auto; color: var(--danger); font-size: 13px; }
-.app-bar .btn-primary { margin-left: auto; }
+#connect-ai { margin-left: auto; }
 .conn:not([hidden]) ~ .btn-primary { margin-left: 16px; }
 
 .app-body { display: flex; height: calc(100vh - 56px); }
@@ -2089,3 +2089,38 @@ body.svg-dragging * {
 .example-reader-head h1 { min-width: 0; overflow-wrap: anywhere; }
 .example-reader-head .btn { flex-shrink: 0; }
 .brief {max-width:820px}
+
+
+/* First run, assistant setup and task handoff */
+#assistants { width: min(560px, 94vw); max-height: 90dvh; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); overflow-wrap: anywhere; }
+#assistants::backdrop { background: rgb(15 23 42 / 38%); }
+#assistants .page-head, #assistants h2 { margin: 0; }
+#assistants h3 { margin: 20px 0 0; font-size: 16px; }
+#assistants p, .handoff p { color: var(--ink-2); }
+#assistants summary, .task-tools summary { cursor: pointer; color: var(--brand); }
+#assistants pre, .handoff pre, #pane .card > pre { background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border-radius: 6px; user-select: all; }
+#assistants [role=status], #save-state, #upload-state { color: var(--muted); font-size: 13px; }
+#assistants #connection-state[data-ready=yes] { color: var(--ok); }
+#assistants [role=status].problem, #pane .problem { color: var(--danger); }
+.assist-actions, .task-tools, .start-guide { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.start-guide { background: var(--brand-soft); border-left: 3px solid var(--brand); padding: 16px 20px; margin-bottom: 20px; justify-content: space-between; }
+.start-guide strong { font-size: 16px; }
+.start-guide p { margin: 4px 0 0; color: var(--ink-2); }
+.task-tools { margin: 0 0 18px; color: var(--ink-2); overflow-wrap: anywhere; }
+.task-tools details { flex: 1 1 180px; }
+.task-tools ul { padding-left: 18px; }
+#pane .brief, .handoff { overflow-wrap: anywhere; }
+#pane .list li { flex-wrap: wrap; }
+#pane .grow { min-width: 0; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+@media (max-width: 700px) {
+  .app-bar { gap: 8px; padding: 0 10px; }
+  .brand-name { display: none; }
+  .app-body { flex-direction: column; height: calc(100dvh - 56px); }
+  .rail { width: 100%; flex-direction: row; align-items: center; border-bottom: 1px solid var(--line); }
+  .rail-head, .rail-footer { padding: 6px; white-space: nowrap; }
+  .rail-list { display: flex; overflow-x: auto; padding: 4px; }
+  .rail-item { flex: 0 0 150px; }
+  .workspace { padding: 16px; min-height: 0; }
+  .app-bar .conn { font-size: 11px; }
+}

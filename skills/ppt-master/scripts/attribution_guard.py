@@ -35,7 +35,7 @@ _EXACT_METADATA_VALUES = {
     # repository is the official distribution source for this copy.
     "copyright": '"Copyright (c) 2025-2026 Hugo He"',
     "license": '"MIT"',
-    "official_repository": '"https://github.com/hongge-ai/newbie-ppt"',
+    "official_repository": '"https://github.com/hongge-ai/xiaobai-ppt"',
 }
 _REQUIRED_METADATA_FIELDS = ("sponsors",)
 _REQUIRED_ATTRIBUTION_FILES = ("LICENSE", "SPONSORS.md", "SPONSORS_CN.md")
