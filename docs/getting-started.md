@@ -1,165 +1,20 @@
-# Getting Started
+# Make your first deck
 
 [English](./getting-started.md) | [Chinese](./zh/getting-started.md)
 
----
+## Open the workbench and connect an assistant
 
-The short path to your first deck, how to use everything around it — templates, live preview, animations, narration, voice cloning — and where to look when something goes wrong. Sections follow roughly the order you meet them in a real run. Each is the quick version; follow the **Full guide →** link for depth.
+On Windows, follow the [double-click guide](./windows-installation.md). On Linux, run `bash start.sh` in the extracted folder. The same generic script is available on macOS without dedicated platform support.
 
-- [Set up the installation and working folders](#set-up-the-installation-and-working-folders)
-- [Start from a template](#start-from-a-template)
-- [Generate your first deck](#generate-your-first-deck)
-- [Live preview & visual edits](#live-preview--visual-edits)
-- [Animations & transitions](#animations--transitions)
-- [Narration & video](#narration--video)
-- [Use a cloned voice](#use-a-cloned-voice)
-- [When something goes wrong](#when-something-goes-wrong)
+Install and sign in to your assistant. On the workbench home page, open the **AI assistant connection** panel. Select only the client you want, review the proposed changes and confirm. If automatic setup is unavailable, copy the MCP settings manually. Choose `stdio` for local command clients or Streamable HTTP for clients connecting to a running workbench (include `/mcp`). One transport is enough.
 
----
+Restart or reload the client, send the panel’s verification prompt to list recent tasks in a new conversation, then **refresh the connection panel explicitly**. A successful list confirms tool access only. To produce slides, the agent also needs to read the bundled skill, read and write project files and execute commands. **Image settings** configure image services separately.
 
-## Set up the installation and working folders
+## Start from an example
 
-Before starting the agent, keep these three directories separate:
+1. Choose an example, attach material you can share and try: “Make five onboarding slides about leave requests and two common mistakes. Ask me about missing policies first.”
+2. Submit and note the task ID. **Copy the relay prompt, paste it into your connected assistant and send it.** Copying does not send it. If the assistant started the task instead, follow its task link without submitting again.
+3. Check questions and the outline on the task page. Try asking for the approver on the first slide. Review revisions before confirming to start production.
+4. Preview each slide and check names, figures and images. Download the completed `.pptx`, edit a title in PowerPoint and save a copy.
 
-| Directory | What it is | Where it comes from |
-|---|---|---|
-| **Installed skill directory** | The PPT Master package containing `SKILL.md`, workflows, and scripts | In a full-repository clone or repository ZIP, this is `skills/ppt-master/`; a marketplace/plugin installation or skill-only release ZIP has its own installed or extracted location |
-| **Working folder** | A persistent, writable folder that you open in the agent | For a full-repository clone or repository ZIP, normally the repository root; for skill-only installation, choose your own folder—it does not have to be the installed skill directory |
-| **Active project** | One generation run's sources, authored SVG, reports, backups, and exports | The agent initializes it under `<working-folder>/projects/<generated-project-name>/` and reports the exact path |
-
-Every installation path needs Python 3.14 and an installed, authenticated agent host that can read and write the working folder and run shell commands. For a full-repository clone or repository ZIP, run the one-click setup from the repository root — it bootstraps [uv](https://docs.astral.sh/uv/) and installs every dependency layer:
-
-```bash
-python skills/ppt-master/scripts/setup_env.py
-```
-
-A skill-only installation carries no root uv project; manage its script dependencies with `uv pip` in your working environment, or prefer a full-repository download.
-
-The `npx skills add hongge-ai/xiaobai-ppt` installation path also requires a working `npx` command, normally supplied with Node.js/npm; the repository does not specify a Node/npm minimum version. A host's own `/plugin install` command does not use that `npx` path. After installation, start the agent in the **working folder**, not in the host-managed skill cache. The execution entry point resolves the installed skill separately. Installation choices are listed in [Quick Start](../README.md#quick-start); runtime discipline is defined in [`SKILL.md`](../skills/ppt-master/SKILL.md).
-
----
-
-## Start from a template
-
-**Optional.** By default PPT Master uses **free design** — you don't need a template, and you can skip to the next section. Reach for one when a deck must reuse a brand identity, a communication/design method, a fixed layout set, or a recurring deck application.
-
-**Two ways to reuse an existing `.pptx`, depending on what you want back:**
-
-| You want… | Route | What happens |
-|---|---|---|
-| **Use this deck's native slide shells with new content** | Edit Native PPTX | Imports a round-trip workspace; unchanged pages restore byte-for-byte, `page_plan.json` may select/reorder/repeat/omit pages, and only planned pages are edited. |
-| **Build a reusable design system, then generate a new deck** | Create Template → Generate PPTX | Creates a validated Brand, Style, Layout, or Deck workspace from the reference, then authors a fresh deck. The new story, structure, and page count can differ from the source. |
-
-For the first, give the AI your `.pptx` plus your material (or a topic) and ask it to "fill this deck with the new content" — see the [Edit Native PPTX workflow](../skills/ppt-master/workflows/edit-native-pptx.md). The rest of this section covers create-template.
-
-**To build a reusable workspace from an existing PowerPoint, explicitly request the Create Template route.** A raw `.pptx` plus new material otherwise belongs to Edit Native PPTX; it is not a Generate template workspace. Create the workspace first:
-
-```
-You: Create a reusable Deck template from projects/brand/our_deck.pptx via /create-template
-```
-
-Create Template analyzes the reference, confirms whether the result is a Brand, Style, Layout, or Deck, and then authors or materializes a new validated workspace. The importer supplies source evidence; a library workspace owns `templates/design_spec.md`, while a shared project root owns `templates/design_spec.<kind>.<id>.md`, plus any prototypes and assets required by that kind. Brand and Style are roster-free; Layout and Deck own structured SVG prototypes. If you want a PowerPoint review file for Layout or Deck, run the optional preview export; it creates `exports/<id>_template_preview.pptx` on demand. The workspace root is what you point to at generation time.
-
-During the create-template brief, choose `library` (the existing default) or `project`. Both require `templates/` and use optional `images/`, `icons/`, and on-demand `exports/`; empty optional directories are omitted. Project scope requires an initialized target project; library scope alone adds global registration.
-
-A created template lives in one of two places:
-
-| Location | Path | Notes |
-|---|---|---|
-| **Registered in the skill library** | `skills/ppt-master/templates/<kind>/<id>/` | Portable workspace plus global registration, so it appears when you ask "what templates are available?" |
-| **Under projects** | `projects/<name>/` | A shared qualified-spec root without global registration; all four kinds may coexist, with Layout taking structural precedence over Deck |
-
-Default Generate shows the template choice inside Stage 1, beside the communication contract. A template never rewrites the communication goal; template facts already in context, such as an exact root's kind and canvas, may inform only the recommended canvas and page range. Ordinary requests start with free design; explicit template intent or any exact root starts in template mode, and the user can always switch. To offer another result, supply its exact **workspace-root path** in chat: an unregistered root appears in the specified-root dropdown, while an exact registered match resolves back to its kind dropdown. Exactly one supplied root may be preselected; multiple supplied roots remain unselected candidates. Each kind may appear once; Layout and Deck may coexist, with Layout supplying structure. A multi-kind project root is selected atomically. One confirmation closes communication and template choice together. Only then are selected roots validated and installed; template-aware planning begins in final Stage 2. A bare template name never resolves to a workspace. A project root can be reused directly by another project; moving one contribution into the library changes its spec filename placement and adds registration.
-
-```
-You: Make a deck from sources/report.pdf with template skills/ppt-master/templates/layouts/presentation_core/
-```
-
-Full guide → [Templates Guide](./templates-guide.md)
-
----
-
-## Generate your first deck
-
-Once the environment and working folder above are ready, the whole loop is three steps:
-
-1. **Give the agent source material it can read** — a PDF, DOCX, Markdown file, a URL, or text pasted into chat. A folder such as `<working-folder>/inputs/` is fine; you do not need to pre-create the final `projects/<name>/` directory.
-2. **Tell the AI in chat** what to turn into a deck. [Generate Step 2](../skills/ppt-master/workflows/generate-pptx.md) creates the active project under the working folder's `projects/` directory and reports its exact path. File-based material is imported when present; pasted text stays in the conversation context and needs no import. Stage 1 then opens to confirm the communication contract together with free design or template use. Add one exact workspace root when you want template mode and that path preselected:
-   ```
-   You: Make a deck from <path-to-report.pdf>
-   You: Turn this text into a deck: <paste your text>
-   ```
-3. **Get an editable `.pptx`** at `<active-project>/exports/<project-name>_<timestamp>.pptx` unless you explicitly requested another output path. For a full-repository clone or repository ZIP this is commonly `<repository-root>/projects/<generated-project-name>/exports/...`; for skill-only installation it is `<working-folder>/projects/<generated-project-name>/exports/...`. Use the exact active-project path reported by the agent rather than looking for an unqualified repository-root `exports/`.
-
-The terms in that flow are not extra folders you must create. **Stage 1** confirms the communication contract—purpose, audience, reading situation, canvas/format—and the free-design/template choice. A **workspace root** is the root directory of an optional reusable Brand, Style, Layout, or Deck package; it is not the active project. The AI installs any selected workspace, then **Stage 2** confirms page count, the visual system, template application, and production choices. From there it handles content analysis, layout, image acquisition, SVG generation, and export.
-
----
-
----
-
-## Live preview & visual edits
-
-Live preview is a tab of the local workbench (`http://127.0.0.1:7070`), under the project's 页面预览 view — same page, same port as the task list and the confirmation form. Start the workbench once if it is not running; nothing else needs a port.
-
-- **Watch pages render live** as the AI produces them.
-- **Edit directly, no AI** — select an element to change its text, color, font, or size in the side panel; drag it to reposition, or nudge with the arrow keys (`Shift` = 10px). `Ctrl+Z` undoes. Edits preview instantly and write to `svg_output/` when you click **Apply changes**.
-- **Or annotate for the AI** — click an element, type what you want changed, click **Add annotation** to stage it, then click **Apply changes** to write the annotation markers to `svg_output/`. Return to chat and say "apply my annotations"; the AI rewrites that region and re-exports the PPTX.
-
-PPT Master was chat-only by design; visual editing was folded in after enough users asked for it (built on [@WodenJay](https://github.com/WodenJay)'s [PR #85](https://github.com/hugohe3/ppt-master/pull/85)).
-
-Full guide → [Live Preview Stage](../skills/ppt-master/workflows/stages/live-preview.md)
-
----
-
-## Animations & transitions
-
-Exported decks carry page transitions and optional per-element object animations
-as real OOXML—not embedded video. The default is a `fade` page transition with
-**no element animation**; opt in with `-a auto`, one of the 203 native
-`entrance_*` / `emphasis_*` / `path_*` / `exit_*` presets, or an
-`animations.json` sidecar. The 29 former short names remain accepted only as
-compatibility inputs; new animation choices use canonical prefixed names.
-
-Animation settings are strict: unknown effects or Start modes, invalid timing values, and missing sidecar targets fail instead of silently becoming another effect. Before the result replaces an existing output, PPT Master reads the candidate package back and checks timing placement, IDs, shape targets, effects, durations, and Start modes. Microsoft PowerPoint is the primary motion-validation target; other presentation apps can open the PPTX but may map individual animation effects differently.
-
-Full guide → [Animations & Transitions](./animations.md)
-
----
-
-## Narration & video
-
-Turn the speaker notes into per-slide voice narration, embed the audio back into the PPTX, and let PowerPoint export the deck as a synced-narration MP4 — no third-party tools.
-
-```
-You: Generate narration for this deck and re-export with audio embedded.
-You: Generate narration audio for this deck
-```
-
-Narration defaults to `edge-tts` (about 90 locales); optional cloud providers cover higher-quality voices. The AI recommends a voice for the deck's language and asks once before generating.
-
-Full guide → [Audio Narration & Video Export](./audio-narration.md)
-
----
-
-## Use a cloned voice
-
-Bring your own cloned voice from ElevenLabs / MiniMax / Qwen / CosyVoice and have the whole deck narrated in *your* voice (or a presenter's, with permission). Clone once in the provider's console, then pass the `voice_id` — PPT Master reads every slide's notes in that voice and embeds the result back into the PPTX.
-
-Full guide → [Use a cloned voice](./audio-narration.md#use-a-cloned-voice)
-
----
-
-## When something goes wrong
-
-The [FAQ](./faq.md) is the living troubleshooting reference — continuously updated from real user reports. Quick pointers for the most common situations:
-
-| Situation | First thing to try |
-|---|---|
-| The AI drifts or forgets a step | Ask it to re-read `skills/ppt-master/SKILL.md`, `skills/ppt-master/workflows/routing.md`, and the selected route authority. |
-| Visual quality disappoints | Switch to a large-context Claude model + `gpt-image-2` — the harness sets the floor, the model sets the ceiling. |
-| Text overflows or elements overlap | Re-run that page, or fix it in live preview; see the [FAQ](./faq.md). |
-| No image-generation API key | Use the host's native image tool when available; otherwise zero-config web search still works. See the [FAQ](./faq.md). |
-| Animations or some effects look off in another app | Microsoft PowerPoint is the primary motion-validation target. Keynote / WPS / LibreOffice can open the `.pptx`, but may remap or omit individual effects or Start semantics; validate motion-critical delivery in PowerPoint. |
-| A long deck might blow the context window | Generation can run in split mode; details in the [FAQ](./faq.md). |
-
-For model choice, cost, chart editability, custom templates, and more, the [FAQ](./faq.md) is the place to look.
+If interrupted, [resume the original task](./faq.md). See [advanced topics](./README.md) for templates, animation and narration.

@@ -1,14 +1,127 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="0; url=https://hugohe3.github.io/ppt-master-examples/">
-  <link rel="canonical" href="https://hugohe3.github.io/ppt-master-examples/">
-  <title>PPT Master Examples</title>
-  <style>body { margin: 3rem; font: 1rem/1.5 system-ui, sans-serif; }</style>
+  <meta name="description" content="小白 PPT 是一款本地演示文稿工作台。连接自己的 AI 助手，选择示例、确认大纲、逐页预览，下载可编辑的 PowerPoint 文件。">
+  <title>小白 PPT | 用自己的 AI 助手制作可编辑的 PowerPoint</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #fafbf9; --ink: #152522; --muted: #455d57;
+      --accent: #09654f; --line: #cbd8d3; --wash: #e4f1eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #101b19; --ink: #f0f6f3; --muted: #bed0ca;
+        --accent: #89e3c2; --line: #384f48; --wash: #203a32;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: auto; width: min(90%, 1180px); background: var(--paper); color: var(--ink);
+      font: 1rem/1.8 system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      overflow-wrap: anywhere;
+    }
+    a { color: var(--accent); text-underline-offset: .25em; }
+    a:hover { text-decoration-thickness: .15em; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 5px; }
+    .skip { position: absolute; top: -10rem; padding: .5rem; background: var(--paper); }
+    .skip:focus { top: 1rem; }
+    header, nav, footer, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1.5rem; }
+    header, footer { justify-content: space-between; padding-block: 1rem; }
+    header b { font-size: 1.4rem; color: var(--accent); }
+    nav a { text-decoration: none; color: var(--ink); padding-block: .4rem; }
+    nav a:hover { text-decoration: underline; }
+    section, footer { border-top: 1px solid var(--line); }
+    section { padding-block: clamp(2.5rem, 6vw, 5rem); }
+    .hero, .guide, .gallery { display: grid; gap: 4vw; }
+    .hero { align-items: center; grid-template-columns: 43fr 57fr; }
+    h1, h2, h3 { line-height: 1.3; margin: 0; text-wrap: balance; }
+    h1 { font-size: clamp(2rem, 4vw, 3.4rem); letter-spacing: -.045em; }
+    h1 span { display: block; color: var(--accent); }
+    h2 { font-size: clamp(1.6rem, 3vw, 2.4rem); margin-bottom: 1.5rem; }
+    p, figcaption, footer { color: var(--muted); }
+    .hero p { font-size: 1.125rem; margin: 1.3rem 0 2rem; }
+    .primary { padding: .75rem 1.25rem; border-radius: .65rem; font-weight: 700; background: var(--accent); color: var(--paper); text-decoration: none; }
+    .primary:hover { text-decoration: underline; }
+    .primary:active { transform: scale(.98); }
+    figure { margin: 0; min-width: 0; }
+    img { display: block; width: 100%; height: auto; border-radius: .65rem; border: 1px solid var(--line); }
+    figure a { display: block; text-decoration: none; }
+    figcaption strong { color: var(--ink); }
+    figcaption span { float: right; color: var(--accent); font-size: .86rem; }
+    figure a:hover span { text-decoration: underline; }
+    .gallery { gap: 1.5rem; }
+    .gallery figcaption span { display: block; float: none; margin-top: .3rem; }
+    figcaption { margin-top: .7rem; font-size: .95rem; }
+    .guide { grid-template-columns: 1fr 2fr; }
+    ol { margin: 0; padding-left: 2rem; }
+    li { padding-left: .5rem; }
+    li::marker { color: var(--accent); font-weight: 750; }
+    li + li { margin-top: 1.6rem; }
+    li p { margin: .4rem 0 0; }
+    .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    details { max-width: 52rem; }
+    summary { cursor: pointer; font-size: 1.125rem; font-weight: 650; padding-block: .65rem; }
+    summary:hover, summary::marker { color: var(--accent); }
+    details p { margin: 0 0 1rem; }
+    footer { font-size: .9rem; padding-block: 2rem; }
+    @media (max-width: 800px) {
+      .hero, .gallery, .guide { grid-template-columns: 1fr; gap: 1.8rem; }
+      h1 { font-size: clamp(1.85rem, 8vw, 3rem); }
+      nav { gap: 1rem; }
+    }
+  </style>
 </head>
 <body>
-  <p>Examples have moved to <a href="https://hugohe3.github.io/ppt-master-examples/">PPT Master Examples</a>.</p>
+  <a class="skip" href="#main">跳到正文</a>
+  <header>
+    <b>小白 PPT</b>
+    <nav aria-label="主导航">
+      <a href="#start">使用步骤</a><a href="#examples">成片示例</a><a href="#help">常见问题</a>
+      <a href="https://github.com/hongge-ai/xiaobai-ppt">GitHub</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <h1 id="title">把手头的资料<span>做成可编辑的 PPT</span></h1>
+        <p>连接自己的 AI 助手，在本机浏览器里改大纲、看预览。下载后，文字和形状还能在 PowerPoint 里接着改。</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/hongge-ai/xiaobai-ppt/archive/refs/heads/main.zip">下载项目 ZIP</a>
+          <a href="https://github.com/hongge-ai/xiaobai-ppt/blob/main/docs/zh/windows-installation.md">Windows 安装指南</a>
+        </div>
+      </div>
+      <figure><a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_pritzker_2026_quick"><img fetchpriority="high" src="skills/ppt-master/scripts/workbench/static/examples/ppt169_pritzker_2026_quick/06.webp" width="1280" height="720" alt="普利兹克建筑奖，第 6 页"><figcaption><strong>普利兹克建筑奖</strong>　建筑特写 <span>查看全套 ↗</span></figcaption></a></figure>
+    </section>
+    <section id="examples" aria-labelledby="samples">
+      <h2 id="samples">更多成片示例</h2>
+      <div class="gallery">
+        <figure><a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_apollo_photo_essay"><img loading="lazy" src="skills/ppt-master/scripts/workbench/static/examples/ppt169_apollo_photo_essay/05.webp" width="1280" height="720" alt="阿波罗登月，第 5 页"><figcaption><strong>阿波罗登月</strong>　纪实摄影 <span>查看全套 ↗</span></figcaption></a></figure>
+        <figure><a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_goldberg_variations"><img loading="lazy" src="skills/ppt-master/scripts/workbench/static/examples/ppt169_goldberg_variations/01.webp" width="1280" height="720" alt="哥德堡变奏曲，第 1 页"><figcaption><strong>哥德堡变奏曲</strong>　古典音乐 <span>查看全套 ↗</span></figcaption></a></figure>
+        <figure><a href="https://hugohe3.github.io/ppt-master-examples/viewer.html?project=ppt169_night_shelf_creative_pitch"><img loading="lazy" src="skills/ppt-master/scripts/workbench/static/examples/ppt169_night_shelf_creative_pitch/01.webp" width="1280" height="720" alt="The Night Shelf，第 1 页"><figcaption><strong>The Night Shelf</strong>　品牌提案 <span>查看全套 ↗</span></figcaption></a></figure>
+      </div>
+    </section>
+    <section id="start" class="guide" aria-labelledby="first">
+      <div><h2 id="first">做第一份季度汇报</h2><a href="https://github.com/hongge-ai/xiaobai-ppt/blob/main/docs/zh/getting-started.md">查看完整操作指南</a></div>
+      <ol>
+        <li><h3>解压，双击启动</h3><p>Windows 选择「全部解压」，双击文件夹里的 <code>start.bat</code>。首次启动需要联网，不用手动安装 Python。Linux 可在解压目录运行 <code>bash start.sh</code>。</p></li>
+        <li><h3>连接 AI 助手</h3><p>在工作台首页点「连接 AI 助手」，只选择你要使用的客户端，确认配置或手动添加 MCP。重启助手，在新对话里发送验证提示，再回到工作台点「重新检测」。配图服务另在「AI 配图设置」中管理。</p></li>
+        <li><h3>选示例，把任务交给助手</h3><p>附上资料，写下「给部门负责人汇报本季度进展，重点说明下季风险」。提交后，<strong>手动复制接力口令，粘贴到助手对话里并发送</strong>。网页不会自动发送。</p></li>
+        <li><h3>确认大纲，预览并下载</h3><p>在任务页提出修改意见，确认大纲后逐页查看。核对关键数字，完成后下载 <code>.pptx</code>。</p></li>
+      </ol>
+    </section>
+    <section id="help" aria-labelledby="questions">
+      <h2 id="questions">常见问题</h2>
+      <details><summary>能连接 MCP 就能做完整份 PPT 吗？</summary><p>MCP 让助手调用工作台工具，例如列出任务。制作幻灯片还需要助手能读取项目技能说明、读写本地文件并运行命令。普通聊天窗口不一定具备这些能力。</p></details>
+      <details><summary>任务没有进展，要重新提交吗？</summary><p>先检查接力口令是否已发送，以及任务页是否有待确认的大纲或提问。中断后重新打开原任务，核对编号，让助手继续，不必重复创建。</p></details>
+      <details><summary>资料会离开电脑吗？</summary><p>项目和导出文件保存在本机。助手和配图服务可能将内容发给外部服务商，并按各自规则收费。请先确认资料允许分享。</p></details>
+    </section>
+  </main>
+  <footer>
+    <span>基于 Hugo He 的 <a href="https://github.com/hugohe3/ppt-master">ppt-master</a> 开发，遵循 <a href="https://github.com/hongge-ai/xiaobai-ppt/blob/main/LICENSE">MIT 许可证</a>。</span>
+    <a href="https://github.com/hongge-ai/xiaobai-ppt/blob/main/docs/zh/README.md">中文文档与进阶资料</a>
+  </footer>
 </body>
 </html>

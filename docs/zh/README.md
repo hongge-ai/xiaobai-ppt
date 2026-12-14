@@ -2,19 +2,17 @@
 
 [English](../README.md) | [中文](./README.md)
 
----
+## 从这里开始
 
-用户文档集中在 `docs/` 目录：英文文件为规范源，本目录（`docs/zh/`）是同步中文译本。AI 自身消费的工作流与技术参考位于 [`skills/ppt-master/`](../../skills/ppt-master/SKILL.md)。
+1. [Windows 双击启动](./windows-installation.md)：下载、解压、打开工作台，启动失败时如何恢复。
+2. [做出第一份 PPT](./getting-started.md)：连接 AI 助手、手动发送接力口令、确认大纲、预览和下载。
+3. [常见问题](./faq.md)：连接检测、恢复备份、任务中断和文件位置。
 
-## 快速上手
+[产品定位与能力边界](./project-positioning.md)说明工作台和助手各自负责什么。以下是进阶资料，不是安装前提。
 
-| 文档 | 说明 |
-|---|---|
-| [快速入门](./getting-started.md) | 三步做出第一份 deck，外加模板、实时预览、动画、旁白、声音复刻的用法 |
-| [Windows 安装指南](./windows-installation.md) | Windows 用户手把手安装教程 |
-| [常见问题](./faq.md) | 模型选择、费用、排版问题排查、自定义模板——基于真实用户反馈持续更新 |
+[助手接入协议](../../skills/ppt-master/scripts/docs/mcp_server.md) · [技能执行入口](../../skills/ppt-master/SKILL.md) · [发布规格](./v1-release-spec.md)
 
-## 能力专题
+## 进阶：直接使用技能
 
 | 文档 | 说明 |
 |---|---|
@@ -30,13 +28,12 @@
 | [PowerPoint–SVG 能力映射](./powerpoint-svg-mapping.md) | PowerPoint 构造与管线之间逐项能力映射 |
 | [模板体系架构](./templates-architecture.md) | 品牌 / 风格 / 版式 / 成品模板体系的设计 |
 
-## 项目方向
+## 工作流背景与规划
 
 | 文档 | 说明 |
 |---|---|
 | [什么是 PPT？](./what-is-ppt.md) | 演示媒介、用户任务、传递场景、原生对象模型、模板与质量层次 |
 | [为什么选 PPT Master](./why-ppt-master.md) | 为什么选它、以及它不适合的场景 |
-| [项目定位与能力边界](./project-positioning.md) | 长期定位、产品承诺、能力边界与准入判据 |
 | [路线图](./roadmap.md) | 已交付能力、当前优先级与明确推迟的方向 |
 
 ## 贡献者规则

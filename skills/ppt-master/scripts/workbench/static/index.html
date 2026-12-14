@@ -9,11 +9,12 @@
 </head>
 <body>
   <header class="app-bar">
-    <a class="brand" href="#/new">
-      <span class="brand-mark">PM</span>
+    <a class="brand" aria-label="小白 PPT 首页" href="#/new">
+      <span class="brand-mark" aria-hidden="true">PPT</span>
       <span class="brand-name">小白 PPT</span>
     </a>
     <span class="conn" id="conn" hidden>连接中断，正在重试</span>
+    <button class="btn" id="connect-ai" aria-haspopup="dialog" type="button">连接 AI 助手</button>
     <button class="btn btn-primary" id="new-task" type="button">精选示例</button>
   </header>
 
@@ -26,13 +27,35 @@
       <nav class="rail-list" id="rail-list">
         <div class="rail-empty">加载中…</div>
       </nav>
-      <div class="rail-footer"><button class="btn" id="open-settings" type="button" aria-haspopup="dialog"><span aria-hidden="true">⚙</span> 设置</button></div>
+      <div class="rail-footer"><button class="btn" id="open-settings" type="button" aria-haspopup="dialog"><span aria-hidden="true">⚙</span> AI 配图设置</button></div>
     </aside>
     <main class="workspace" id="workspace">
       <div class="loading">加载中…</div>
     </main>
   </div>
 
+  <dialog id="assistants" aria-labelledby="assistant-title">
+    <div class="page-head"><h2 id="assistant-title">连接 AI 助手</h2><form method="dialog"><button class="btn btn-small">关闭</button></form></div>
+    <p>由你电脑上的 AI 助手制作 PPT。工作台负责收集材料、确认大纲和交付文件，不会自动启动助手。</p>
+    <label class="field"><span>1 · 选择助手</span><select id="client-choice"></select></label>
+    <p id="client-info"></p>
+    <div class="assist-actions">
+      <button class="btn btn-primary" id="configure-client" disabled>一键配置</button>
+      <button class="btn" id="restore-client" disabled>恢复备份</button>
+    </div>
+    <p id="client-message" role="status"></p>
+    <details><summary>手动配置 MCP</summary>
+      <p>选择一种连接方式，合并到助手的 MCP 设置，保留已有服务。使用 HTTP 时请保持工作台运行。</p>
+      <pre id="stdio-config"></pre><button class="btn btn-small" data-snippet="stdio-config">复制 stdio 配置</button>
+      <pre id="http-config"></pre><button class="btn btn-small" data-snippet="http-config">复制 Streamable HTTP 配置</button>
+    </details>
+    <h3>2 · 重启助手，验证连接</h3>
+    <p>新开对话，发送下面的提示，然后回到这里检查。验证仅表示工具可用。制作整份 PPT 还需要助手能读取技能、读写项目文件并执行本地命令。</p>
+    <pre id="check-prompt">请调用 xiaobai-ppt MCP 的 list_tasks 工具，列出最近任务。</pre>
+    <div class="assist-actions"><button class="btn" data-snippet="check-prompt">复制验证提示</button><button class="btn" id="check-client">重新检测</button></div>
+    <p id="connection-state" role="status"></p>
+    <details><summary>工作台信息</summary><p id="workbench-info"></p></details>
+  </dialog>
   <dialog id="image-settings" aria-labelledby="settings-title">
     <form id="image-settings-form">
       <h2 id="settings-title">AI 配图设置</h2>
@@ -76,7 +99,7 @@
       </div>
     </form>
   </dialog>
-  <div class="toast" id="toast" hidden></div>
+  <div class="toast" id="toast" role="status" hidden></div>
   <script src="/static/app.js"></script>
 </body>
 </html>

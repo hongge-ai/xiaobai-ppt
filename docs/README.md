@@ -2,19 +2,17 @@
 
 [English](./README.md) | [Chinese](./zh/README.md)
 
----
+## Start here
 
-User-facing documentation lives in this directory: English files are the canonical source, with synchronized Chinese translations in [`zh/`](./zh/README.md). Workflow and technical references consumed by the AI itself live under [`skills/ppt-master/`](../skills/ppt-master/SKILL.md).
+1. [Windows launch](./windows-installation.md): download, extract, double-click and recover from launch failures.
+2. [First deck](./getting-started.md): connect an assistant, manually relay a task, review the outline, preview and download.
+3. [FAQ](./faq.md): verify connections, restore backups, resume interrupted work and find files.
 
-## Getting Started
+[Product scope](./project-positioning.md) explains the roles of the workbench and assistant. The following advanced references are not setup prerequisites.
 
-| Document | Description |
-|---|---|
-| [Getting Started](./getting-started.md) | First deck in 3 steps, plus templates, live preview, animations, narration, voice cloning |
-| [Windows Installation](./windows-installation.md) | Step-by-step setup guide for Windows users |
-| [FAQ](./faq.md) | Model selection, cost, layout troubleshooting, custom templates — updated from real user reports |
+[MCP protocol](../skills/ppt-master/scripts/docs/mcp_server.md) · [Skill entry point](../skills/ppt-master/SKILL.md) · [Release specification in Chinese](./zh/v1-release-spec.md)
 
-## Capabilities in Depth
+## Advanced: direct skill use
 
 | Document | Description |
 |---|---|
@@ -30,13 +28,12 @@ User-facing documentation lives in this directory: English files are the canonic
 | [PowerPoint–SVG Mapping](./powerpoint-svg-mapping.md) | Feature-by-feature mapping between PowerPoint constructs and the pipeline |
 | [Templates Architecture](./templates-architecture.md) | Design of the brand / style / layout / deck template system |
 
-## Project Direction
+## Workflow background and plans
 
 | Document | Description |
 |---|---|
 | [What Is a PPT?](./what-is-ppt.md) | The presentation medium, user jobs, delivery contexts, native object model, templates, and quality layers |
 | [Why PPT Master](./why-ppt-master.md) | Why choose it, and where it's not the right fit |
-| [Project Positioning](./project-positioning.md) | Long-term positioning, product promises, capability boundaries, and admission criteria |
 | [Roadmap](./roadmap.md) | Delivered capabilities, current priorities, and explicitly deferred directions |
 
 ## Contributor Rules

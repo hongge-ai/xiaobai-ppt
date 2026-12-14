@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the MCP wire transports and their shared Workbench state."""
 
+import io
 import json
 import os
 import subprocess
@@ -9,12 +10,15 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from pptx import Presentation
 from werkzeug.serving import make_server
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
+import mcp_server
 from workbench import mcp_protocol, server
 
 
@@ -72,11 +76,40 @@ class McpTests(unittest.TestCase):
         self.assertEqual(task['runtime']['stage'], 'spec')
         self.assertEqual(task['inbox'][0]['request']['id'], request_id)
         (project / 'exports').mkdir(exist_ok=True)
-        (project / 'exports' / 'parks.pptx').touch()
+        path = project / 'exports' / 'parks.pptx'
+        deck = Presentation()
+        deck.slides.add_slide(deck.slide_layouts[0])
+        deck.save(path)
+        self.assertTrue(self.rpc('tools/call', name='finish_task', arguments=dict(task_id=tid))['result']['isError'])
+        self.client.post(f'/api/tasks/{tid}/outline/confirm', json={})
+        os.utime(path, (1, 1))
+        empty = Presentation()
+        for kind in ('stale', 'missing', 'empty', 'corrupt', 'no slides', 'wrong count', 'unchecked'):
+            with self.subTest(kind=kind):
+                if kind == 'missing':
+                    path.unlink()
+                elif kind == 'empty':
+                    path.touch()
+                elif kind == 'corrupt':
+                    path.write_bytes(b'PK broken')
+                elif kind == 'no slides':
+                    empty.save(path)
+                elif kind == 'wrong count':
+                    deck.slides.add_slide(deck.slide_layouts[0])
+                    deck.save(path)
+                elif kind == 'unchecked':
+                    empty.slides.add_slide(empty.slide_layouts[0])
+                    empty.save(path)
+                    svg = project / 'svg_output' / '01.svg'
+                    svg.write_text('<svg/>')
+                result = self.rpc('tools/call', name='finish_task', arguments=dict(task_id=tid))['result']
+                self.assertTrue(result['isError'])
+                self.assertEqual(self.tool('get_task', task_id=tid)['status'], 'processing')
+        svg.unlink()
         export = self.tool('get_exports', task_id=tid)['exports'][0]
         self.assertTrue(export['preview_url'].endswith('/preview'))
         self.assertEqual(export['name'], 'parks.pptx')
-        self.client.post(f'/api/tasks/{tid}/outline/confirm', json={})
+        (path.parent / 'broken.pptx').touch()
         denied = self.rpc('tools/call', name='submit_outline', arguments=dict(task_id=tid, markdown='changed'))
         self.assertTrue(denied['result']['isError'])
         owner = self.headers
@@ -90,6 +123,33 @@ class McpTests(unittest.TestCase):
         self.assertEqual(finished['runtime']['state'], 'done')
         self.assertEqual(finished['exports'], [export])
         self.assertEqual(self.tool('get_task', task_id=tid)['status'], 'done')
+        web = f'/api/tasks/{tid}'
+        self.assertEqual([item['name'] for item in self.client.get(web + '/progress').json['exports']], [path.name])
+        self.assertEqual(self.client.get(web + '/exports/broken.pptx').status_code, 409)
+        path.write_bytes(b'incomplete')
+        self.assertEqual(self.client.get(web).json['status'], 'failed')
+        self.assertEqual(self.tool('claim_task', task_id=tid)['project_dir'], str(project))
+
+    def test_material_retry_and_cancel(self):
+        example = self.tool('list_examples')['examples'][0]
+        tid = self.tool('create_task', example_id=example['id'], topic='Parks', submit=False)['task_id']
+        api = f'/api/tasks/{tid}'
+        upload = self.client.post(api + '/uploads', data={'file': (io.BytesIO(b'# parks'), 'notes.md')})
+        self.assertEqual(upload.status_code, 201)
+        self.assertEqual(self.client.post(api + '/submit').status_code, 200)
+        claim = self.tool('claim_task', task_id=tid)
+        item = claim['materials'][0]
+        self.assertEqual(item['status'], 'staged')
+        imported = Path(claim['sources_dir']) / item['name']
+        imported.write_bytes(Path(item['path']).read_bytes())
+        retry = self.tool('claim_task', task_id=tid)['materials'][0]
+        self.assertEqual((retry['status'], retry['path']), ('imported', str(imported)))
+        self.assertEqual(self.client.post(api + '/cancel').status_code, 200)
+        for name, args in [('claim_task', {}), ('finish_task', {'status': 'failed'}),
+                           ('report_progress', {'message': 'x'}), ('ask_user', {'question': 'x'}),
+                           ('submit_outline', {'markdown': '## X'})]:
+            result = self.rpc('tools/call', name=name, arguments=dict(args, task_id=tid))['result']
+            self.assertTrue(result['isError'], name)
 
     def test_finish_failed(self):
         example = self.tool('list_examples')['examples'][0]
@@ -125,6 +185,37 @@ class McpTests(unittest.TestCase):
             self.assertIn('/#/new', result['content'][0]['text'])
         for key in ('Host', 'Origin'):
             self.assertEqual(self.client.post('/mcp', headers={key: 'https://example.org'}).status_code, 403)
+
+    def test_stdio_restart(self):
+        requests = [dict(jsonrpc='2.0', id=1, method='initialize', params={'clientInfo': {'name': 'studio'}})]
+        requests.extend(dict(jsonrpc='2.0', id=i, method='tools/call', params=dict(
+            name='create_task', arguments=dict(example_id='bauhaus', topic='Parks'))) for i in (2, 3))
+        stream = io.BytesIO(b''.join(json.dumps(item).encode() + b'\n' for item in requests))
+        restarted = server.create_app(str(self.projects), idle_timeout=0)
+        calls = []
+
+        def post(url, line, headers):
+            calls.append(json.loads(line)['id'])
+            client = self.client if len(calls) == 1 else restarted.test_client()
+            response = client.post('/mcp', data=line, headers=headers)
+            if calls[-1] == 3:
+                raise ConnectionResetError('lost response')
+            data = io.BytesIO(response.data)
+            data.status, data.headers = response.status_code, response.headers
+            return data
+
+        with (patch.object(sys, 'argv', ['mcp_server']), patch.object(sys, 'stdin') as stdin,
+              patch.object(sys, 'stdout', io.StringIO()) as stdout, patch.object(mcp_server, 'post', post),
+              patch.object(mcp_server, 'endpoint', return_value='/mcp'), self.assertLogs(level='ERROR')):
+            stdin.buffer = stream
+            mcp_server.main()
+        self.assertEqual(calls, [1, 2, 1, 2, 3])
+        replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual([r['id'] for r in replies], [1, 2, 3])
+        self.assertIn('error', replies[-1])
+        connection = restarted.extensions['xiaobai_connection']
+        self.assertEqual(connection['client_name'], 'studio')
+        self.assertGreaterEqual(connection['last_tool_at'], connection['last_initialize_at'])
 
     def test_stdio(self):
         http = make_server('127.0.0.1', 0, self.app)

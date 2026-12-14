@@ -1,176 +1,22 @@
-# Windows Installation Guide
+# Windows: Launch Xiaobai PPT
 
 [English](./windows-installation.md) | [Chinese](./zh/windows-installation.md)
 
----
+## First run
 
-This guide walks you through installing xiaobai-ppt on Windows step by step. Follow along and you'll have a working setup in under 10 minutes.
+1. [Download the full ZIP](https://github.com/hongge-ai/xiaobai-ppt/archive/refs/heads/main.zip). Right-click it and choose **Extract All** into a writable folder you plan to keep. Do not run inside the archive.
+2. Find the folder containing `start.bat`, `scripts` and `skills`. Double-click **`start.bat`**. Stay online while the launcher obtains uv as needed and prepares Python and a project-specific `.venv`. You do not need to install Python, Git or Node.js manually.
+3. Success means the local workbench home page opens. If not, paste the workbench address printed in the launch window into your browser, not the tool endpoint ending in `/mcp`. Use the same `start.bat` next time.
+4. Open the AI assistant connection panel and follow [First deck](./getting-started.md). Starting the workbench does not install or sign in to an assistant.
 
----
+## Stop, repair or switch installations
 
-## Step 1 — Install Python (Required)
+Wait for active tasks to finish. Before moving an installation, restore the selected assistant backups in the workbench and back up `projects` and local settings. In the extracted directory run `start.bat -Stop` to stop the server. Use `start.bat -Repair` to reinstall dependencies and open the workbench, or `start.bat -Unregister` to release the checkout registration without deleting files. For an update, extract the new version separately, transfer projects but not `.venv`, start it and reconnect the assistant. For npm installations use the [CLI maintenance commands](../packages/xiaobai-ppt-cli/README.md).
 
-Python is the only hard requirement.
+## If launch fails
 
-1. Go to **[python.org/downloads](https://www.python.org/downloads/)** and download the latest **Python 3.14** installer.
+- **Download failed:** check connectivity, proxy and free space, then retry in the same folder. If scripts are restricted, consult your administrator rather than disabling protection.
+- **Another installation or version detected:** use the original installation shown. Let active jobs finish, explicitly stop the old service as prompted and restart. Closing a tab does not stop the service.
+- **Still stuck:** keep the error message and check logs under `projects/.workbench/`. Redact keys, private paths and source material before asking for help. Back up `projects/` and local configuration before repairs; do not delete the installation to troubleshoot.
 
-2. **⚠️ CRITICAL: Check "Add python.exe to PATH"** during installation — this is the single most common mistake on Windows. Skipping this will break every step that follows.
-
-3. After installation, open **PowerShell** (search "PowerShell" in Start menu) and verify:
-
-   ```powershell
-   python --version
-   ```
-
-   You should see `Python 3.14.x` or similar. If you see "Python was not found" or it opens the Microsoft Store, see [Troubleshooting](#python-was-not-found-or-opens-microsoft-store) below.
-
-> **💡 Tip**: Python installed via Anaconda or Miniconda works too — just make sure `python --version` shows 3.14.x.
-
----
-
-## Step 2 — Download the Project
-
-**Option A — Download ZIP** (easiest):
-
-1. Go to [github.com/hongge-ai/xiaobai-ppt](https://github.com/hongge-ai/xiaobai-ppt)
-2. Click the green **Code** button → **Download ZIP**
-3. Unzip to `C:\Users\YourName\xiaobai-ppt`
-
-**Option B — Git Clone** (requires [Git](https://git-scm.com/downloads)). Run:
-
-```powershell
-git clone https://github.com/hongge-ai/xiaobai-ppt.git
-```
-
-Then enter the cloned folder:
-
-```powershell
-cd xiaobai-ppt
-```
-
----
-
-## Step 3 — One-click Setup
-
-The setup script bootstraps [uv](https://docs.astral.sh/uv/) (installing it via winget if missing), creates the `.venv`, and installs all layered dependencies — through the Tsinghua PyPI mirror by default:
-
-```powershell
-cd C:\Users\YourName\xiaobai-ppt   # ← adjust to your actual path
-python skills/ppt-master/scripts/setup_env.py
-```
-
-Wait for it to finish. You should see one `[ok] <group>` line per dependency group at the end.
-
----
-
-## Step 4 — Verify Your Setup
-
-```powershell
-uv run python -c "import pptx; import fitz; print('All core dependencies OK')"
-```
-
-✅ Output: `All core dependencies OK` → you're good.
-
-❌ Error → see [Troubleshooting](#troubleshooting) below.
-
----
-
-## Step 5 — Run a Minimal Example
-
-Open the `xiaobai-ppt` folder in an agent-capable AI tool (Claude Code, Codex, Cursor, a VS Code agent, etc.) and type in the chat:
-
-```
-Turn this into a simple 3-page test PPT with a cover, one content page, and a closing page. Topic: "Hello World".
-```
-
-Confirm the three-page design spec when Stage 1 and Stage 2 ask, then the AI authors and exports. The point of this smoke test is that project initialization, SVG authoring, validation, and export all work end to end.
-
-When it finishes, you should see:
-
-- A native DrawingML `.pptx` under `exports/`, generated from `svg_output/`, that opens in PowerPoint and remains editable element by element.
-
-That's the check that matters — if the file is there and opens, **you're done.** The run also produces `svg_final/`, containing self-contained visual-preview SVGs. They may be inserted manually as SVG pictures, but manual "Convert to Shape" is outside the supported contract.
-
----
-
-## Step 6 — Optional Enhancements (most users can skip this)
-
-With the setup script finished, you already have everything needed to generate presentations. PPTX export writes native DrawingML shapes, so it does not require CairoSVG, GTK, or a separate SVG rasterization stack. The item below is an **edge-case fallback** — install it only if you hit the specific scenario.
-
-| Enhancement | Install only if… | How to install | Verify |
-|-------------|-----------------|----------------|--------|
-| **Pandoc** — legacy document formats | You need to convert `.doc`, `.odt`, `.rtf`, `.tex`, `.rst`, `.org`, or `.typ`. `.docx`/`.html`/`.epub`/`.ipynb` work natively in Python. | Download `.msi` from [pandoc.org](https://pandoc.org/installing.html) | `pandoc --version` |
-
----
-
-## Troubleshooting
-
-### `python` was not found or opens Microsoft Store
-
-**Cause**: Python isn't in your system PATH.
-
-**Fix 1** — Re-run the Python installer → **Modify** → check **"Add Python to environment variables"**.
-
-**Fix 2** — Manually add to PATH:
-1. Run `where python` in PowerShell first to find the actual path (e.g. `C:\Users\YourName\AppData\Local\Programs\Python\Python312\python.exe`)
-2. Search "Environment Variables" in Start menu
-3. Find `Path` → **Edit** → add the **directory** from step 1 and its `Scripts` subfolder:
-   ```
-   C:\Users\YourName\AppData\Local\Programs\Python\Python312
-   C:\Users\YourName\AppData\Local\Programs\Python\Python312\Scripts
-   ```
-4. Click OK, then **restart PowerShell**
-
-**Fix 3** — Try `python3` or `py` instead.
-
-### A `python3` command fails (exit 49 / opens Microsoft Store)
-
-The python.org installer ships `python.exe` but not `python3.exe`. **Just replace `python3` with `python` in the command** (the AI agent usually switches to `python` and continues on its own too).
-
-### Dependency installation fails with permission errors
-
-The setup script routes everything through uv into the repo-local `.venv`, which needs no admin rights. If you went the manual `uv pip` route instead and hit permission errors, run PowerShell as Administrator — or simply return to the one-click script.
-
-### Dependency installation fails due to network issues
-
-The setup script already uses the Tsinghua PyPI mirror by default (pinned in pyproject.toml). If that mirror is unreachable, advanced users can switch index for one manual sync — note this rewrites uv.lock, so revert the file afterward:
-
-```powershell
-uv sync --all-groups --default-index https://mirrors.aliyun.com/pypi/simple/
-# or the official index:
-uv sync --all-groups --default-index https://pypi.org/simple
-```
-
-Behind a proxy, set it before running the script:
-
-```powershell
-$env:HTTPS_PROXY = "http://your-proxy:port"
-```
-
-### `ModuleNotFoundError`
-
-Scripts must run inside the uv-managed environment — use `uv run python <script>` from the repo root (the setup script prints this form). A bare `python` pointing at another interpreter won't see the `.venv`.
-
-### `import fitz` fails
-
-The `pdf` group is installed by default; if you installed with `--core` and now need PDF import:
-
-```powershell
-uv sync --group pdf
-```
-
-If the install itself fails, force a pre-built wheel: `uv pip install PyMuPDF --only-binary :all:`. Still failing → install [Visual C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/).
-
-### PowerShell says "running scripts is disabled"
-
-```powershell
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-```
-
----
-
-## Still stuck?
-
-- 📖 [FAQ](./faq.md)
-- 🐛 [GitHub Issues](https://github.com/hongge-ai/xiaobai-ppt/issues) — include your Python version, Windows version, and full error message
-- 💬 [GitHub Discussions](https://github.com/hongge-ai/xiaobai-ppt/discussions)
+[Connection, relay and recovery](./faq.md)

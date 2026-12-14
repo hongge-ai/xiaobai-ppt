@@ -100,31 +100,34 @@ class ChineseBenchmarks(unittest.TestCase):
                              capture_output=True, encoding='utf-8', timeout=120)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-    def benchmark(self, pages, *, canvas='ppt169', source=None, pictures=()):
+    def benchmark(self, pages, *, canvas='ppt169', sources=None, pictures=()):
         width, height = (1024, 768) if canvas == 'ppt43' else (1280, 720)
         examples = self.tool('list_examples')['examples']
         example = next(e for e in examples if e['canvas'] == canvas)
         tid = self.tool('create_task', example_id=example['id'], topic=pages[0][0],
-                        submit=source is None)['task_id']
+                        submit=sources is None)['task_id']
         api = f'/api/tasks/{tid}'
-        if source:
-            data = source.encode('utf-8')
+        if sources:
+            materials = {name: value.encode('utf-8') for name, value in sources.items()}
             upload = self.client.post(api + '/uploads', data={
-                'file': (io.BytesIO(data), '社区书房走访记录.md')})
+                'files': [(io.BytesIO(data), name) for name, data in materials.items()]})
             self.assertEqual(upload.status_code, 201, upload.data)
-            self.assertEqual(upload.json['uploads'][0]['size'], len(data))
+            expected = [{'name': name, 'size': len(data)} for name, data in materials.items()]
+            self.assertCountEqual(upload.json['uploads'], expected)
             self.assertEqual(self.client.post(api + '/submit').json['status'], 'submitted')
-            self.assertEqual(self.tool('get_task', task_id=tid)['uploads_present'],
-                             upload.json['uploads'])
+            uploads = self.tool('get_task', task_id=tid)['uploads_present']
+            self.assertCountEqual(uploads, expected)
         project = Path(self.tool('claim_task', task_id=tid)['project_dir'])
-        if source:
-            filename = upload.json['uploads'][0]['name']
-            staged = project.parent / '.workbench' / 'tasks' / tid / 'uploads' / filename
-            self.cli('project_manager.py', 'import-sources', project, staged, '--copy')
-            imported = (project / 'sources' / filename).read_text('utf-8')
-            self.assertEqual(imported, source)
-            for _, recommendation, _ in pages[1:-1]:
-                self.assertIn(recommendation, imported)
+        if sources:
+            staged = project.parent / '.workbench' / 'tasks' / tid / 'uploads'
+            paths = [staged / item['name'] for item in uploads]
+            self.cli('project_manager.py', 'import-sources', project, *paths, '--copy')
+            imported = {name: (project / 'sources' / name).read_bytes() for name in materials}
+            self.assertEqual(imported, materials)
+            content = b'\n'.join(imported.values()).decode('utf-8')
+            for _, recommendation, body in pages[1:-1]:
+                self.assertIn(recommendation, content)
+                self.assertIn(ET.fromstring(f'<g>{body}</g>')[-1].text, content)
         outline = '# ' + pages[0][0] + '\n\n' + '\n\n'.join(
             f'## {title}\n- {takeaway}' for title, takeaway, _ in pages)
         self.tool('submit_outline', task_id=tid, markdown=outline)
@@ -225,15 +228,19 @@ class ChineseBenchmarks(unittest.TestCase):
             ('借阅手续', '自助归还缺少反馈', '增加归还成功提示', '多位读者在投入书籍后重新排队，向值班人员确认自己的借阅记录已更新。'),
             ('志愿排班', '午间咨询无人接替', '设置半小时交接班', '值班日志显示，咨询较集中的午餐时段与两组志愿者的休息时间重叠。'),
             ('成效追踪', '尚缺统一观察口径', '每周记录等待时长', '各点位使用不同方式描述排队情况，难以判断扩容措施是否真正改善服务。')]
-        source = '# 社区书房走访记录\n\n' + '\n\n'.join(
-            f'## {area}\n{detail}\n工作组建议：{action}。' for area, _, action, detail in findings)
+        sources = {
+            '社区书房走访记录.md': '# 社区书房走访记录\n\n' + '\n\n'.join(
+                f'## {area}\n{detail}' for area, _, _, detail in findings),
+            '工作组建议.md': '# 工作组建议\n\n' + '\n'.join(
+                f'- {area}：{action}。' for area, _, action, _ in findings),
+        }
         pages = [('社区书房调研摘要', '四周试行，从到馆体验追踪到服务反馈。', lines('观察范围｜入口、阅览区与借还柜台'))]
         for area, finding, action, detail in findings:
             pages.append((area + '｜' + finding, action + '。', text(72, 248, '走访观察', 24, JADE)
                           + text(72, 342, detail, 24)))
         pages.append(('试行与复盘', '第四周由馆长主持服务复盘。', lines('先调整开放时段和入口标识',
                                                         '再核对图书周转、候补签到与排队记录')))
-        self.benchmark(pages, source=source)
+        self.benchmark(pages, sources=sources)
 
     def test_teaching_courseware(self):
         self.benchmark([

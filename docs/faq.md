@@ -4,33 +4,49 @@
 
 ---
 
-## Q: What source formats does PPT Master accept?
+## Workbench troubleshooting
+
+**Install Python or npm first?** No. Double-click `start.bat` on Windows while online. For browser failures and version conflicts, see [launch and recovery](./windows-installation.md).
+
+**Which assistants can build a full deck?** MCP tools can list tasks, claim work and submit outlines. Slide production also needs an agent that can read the skill, access local files and execute commands. Check the installed edition and permissions, not just the brand. Chat or MCP access alone does not provide local execution.
+
+**Configured but not connected?** Select only your client in the home page’s AI assistant connection panel. Restart the client, send the verification prompt in a new conversation and explicitly recheck the panel. Preserve existing services during manual setup and use the current HTTP endpoint. To undo supported changes, check for a matching backup and restore it from the panel. Image settings are separate.
+
+**Waiting for pickup or stalled after review?** Copying does not send a request. Paste the task’s relay prompt into the connected assistant and send it manually. Check the ID, pending questions and outline status. Do not start another agent while one is active. If interrupted, reopen the original workbench and task, resend its relay prompt and ask the assistant to resume the existing project.
+
+**Where are my files?** Download the completed PPTX from the task and check your browser’s download history. Back up local `projects/` and configuration before maintenance. Assistants and image services can incur charges and send data off-device.
+
+## Advanced: underlying PPT Master workflow
+
+These questions cover direct skill use, not home page features or first-run requirements.
+
+### Q: What source formats does PPT Master accept?
 
 Almost anything: **PDF**, **DOCX**, **PPTX**, **EPUB**, **HTML**, **LaTeX**, **RST**, **URLs** (including WeChat articles), **Markdown**, or just plain text pasted into the conversation. The AI agent converts your source material to Markdown automatically before generating slides.
 
-## Q: What happens to images embedded in a DOCX?
+### Q: What happens to images embedded in a DOCX?
 
 DOCX conversion extracts embedded image assets into a companion asset directory and records an image manifest; when the source exposes the information, that record includes displayed dimensions, pixel dimensions, and aspect ratios. Project import makes those companion assets available to the active project. Planning uses source position, surrounding text, captions, alt text, filenames, and geometry to decide whether an extracted asset is used; it does not have to inspect or use every extracted image. A selected image may be shown complete or placed with a focal-safe crop. Extraction and registration do **not** mean that the image is regenerated.
 
 See the [source-conversion output contract](../skills/ppt-master/scripts/docs/conversion.md) for companion assets and the [image-planning contract](../skills/ppt-master/references/strategist-image.md) for selection and geometry evidence.
 
-## Q: Can PPT Master batch-redraw every image in a DOCX to one ratio and style?
+### Q: Can PPT Master batch-redraw every image in a DOCX to one ratio and style?
 
 No. There is currently no user-facing Generate route that reference-redraws every embedded DOCX image as a batch and automatically replaces the originals. Manifest mode can batch **new** image jobs from prompts, but the built-in CLI's `--reference-image` editing is a narrow single-image path, is not manifest mode, and is available only through supported image backends. The Image to PPTX profile does not fill this gap: it applies when raster inputs represent whole slide pages to reconstruct, not when ordinary photos or illustrations are source assets inside a Word document.
 
 These boundaries are defined by the [image-generation contract](../skills/ppt-master/references/image-generator.md), [Generate Step 5](../skills/ppt-master/workflows/generate-pptx.md), and the [Image to PPTX profile](../skills/ppt-master/workflows/profiles/image-to-pptx.md).
 
-## Q: What is the difference between cropping an image and generating one at a requested aspect ratio?
+### Q: What is the difference between cropping an image and generating one at a requested aspect ratio?
 
 They change different things. `crop=adaptive` permits but never requires cropping. Executor may use `meet` to show the complete source or a focal-safe `slice` to fill the chosen container; both reuse source pixels. An AI job's `aspect_ratio` requests a newly generated canvas. A reference edit transforms one supplied image through the separate single-image path; it is not a manifest batch operation. See the [image resource-list rules](../skills/ppt-master/references/strategist-image.md), [Executor crop policy](../skills/ppt-master/references/executor-image.md), [SVG image placement contract](../skills/ppt-master/references/svg-image-embedding.md), and [image manifest schema](../skills/ppt-master/references/image-generator.md).
 
-## Q: Can I generate a deck with just a topic, no source materials?
+### Q: Can I generate a deck with just a topic, no source materials?
 
 Yes. Tell the AI your topic or scenario (e.g. "make a PPT about Hayao Miyazaki", "introduce our new product"). The Generate PPTX route will run its **topic-research stage** to gather the factual baseline and provenance needed for planning. If you provide partial material, the same stage may fill only the factual gaps required by your requested outcome unless you ask for a source-only result. Project import does not bulk-fetch the adopted webpage URLs recorded in provenance. After normal image search fails, one relevant page may be fetched with its companion images for review, and only selected files enter the deck's image pool.
 
 Quality depends on what's on the open web. If you already have specialized material (papers, internal docs), giving those files to the AI directly produces better results than web research alone.
 
-## Q: Which canvas formats are supported?
+### Q: Which canvas formats are supported?
 
 Two, both PowerPoint slide sizes: **16:9** (`ppt169`, 1280×720, the default) and
 **4:3** (`ppt43`, 1024×768). They are the only entries in
@@ -41,60 +57,7 @@ exporter — reads that one registry, so no other size is offered.
 A deck imported through Edit Native PPTX keeps its own slide size as compatible
 input; that is a round-trip of an existing file, not a generation target.
 
-## Q: What AI tools work with PPT Master?
-
-PPT Master works inside any agent-capable AI tool that can read files and run shell commands — **Claude Code** (CLI / VS Code / JetBrains / Web), **VS Code Copilot**, **Codex**, and others. Installation and authentication are handled by the selected host; the [Getting Started guide](./getting-started.md) defines the working-folder model used after installation.
-
-## Q: I downloaded an old version. How do I update to the latest?
-
-It depends on how you installed PPT Master:
-
-| Install method | Update method |
-|---|---|
-| Git clone | Run `uv run python skills/ppt-master/scripts/update_repo.py` inside the `xiaobai-ppt` folder |
-| Download ZIP | Download the latest ZIP or slim package, unzip it into a new folder, copy your old `.env` and `projects/` folder into the new folder, then run `python skills/ppt-master/scripts/setup_env.py` |
-| Skill marketplace | Reinstall or update through the matching marketplace / skills tool |
-
-For long-term use, Git clone is recommended. ZIP is fine for a quick trial, but it has no Git history and cannot run `git pull`.
-
-If you are not sure which install method you used, ask the AI to run this from the project folder:
-
-```bash
-uv run python skills/ppt-master/scripts/update_repo.py
-```
-
-If the folder is not a Git clone, the script will tell you how to migrate a ZIP install.
-
-## Q: The repo is over 1 GB and my skills tool fails to download it — can I get just the skill?
-
-Yes. The full repository is large (Git history plus bundled example decks and their assets), and that size is baked into the history — it can't be trimmed without breaking the many existing forks. If you only want the skill and not the full repo, use a lightweight path instead:
-
-- **Marketplace CLI**: `npx skills add hongge-ai/xiaobai-ppt` or Claude Code's `/plugin install xiaobai-ppt@xiaobai-ppt` fetch the skill files only (see the [Set Up section of the README](../README.md#3-set-up)).
-- **Manual download**: grab the slim package `xiaobai-ppt-slim-*.zip` from the [Releases](https://github.com/hongge-ai/xiaobai-ppt/releases) page — no Git history and no heavy docs assets.
-
-Skill-only installs carry no root uv project, so set up the Python dependencies from a full download as in the README's Set Up section, or manage them manually with `uv pip` in your working environment.
-
-Neither path carries a `.git` directory, so `git describe` cannot report the version. The installed release is recorded in the `metadata.version` field of the skill's own `SKILL.md` frontmatter.
-
-For users in mainland China, the repository pins the Tsinghua PyPI mirror in `pyproject.toml`, so the one-click setup needs no extra network configuration.
-
-## Q: I installed from a skill marketplace. What prerequisites and working directory do I need?
-
-All installation paths require Python 3.14 and an installed, authenticated agent host that can read and write files and run shell commands. The `npx skills add hongge-ai/xiaobai-ppt` path additionally requires a working `npx` command, normally supplied with Node.js/npm; the repository does not declare a Node/npm minimum version. A host's own `/plugin install` command does not use that `npx` path.
-
-The installed skill directory and your working folder are different roles. Manage the Python dependencies from a full-repository download (its root carries the uv project), but start the agent in a separate persistent, writable working folder of your choice. The agent creates that folder's `projects/` directory as needed; you do not need to run it from the host-managed skill cache. See [Getting Started: Set up the installation and working folders](./getting-started.md#set-up-the-installation-and-working-folders) and the skill's [execution entry point](../skills/ppt-master/SKILL.md).
-
-## Q: How can I run the same minimal installation check on macOS or Linux?
-
-After installing the Python dependencies, run the same core import check used by the Windows guide:
-
-```bash
-python3 -c "import pptx; import fitz; print('All core dependencies OK')"
-```
-
-Then ask the agent for a three-slide "Hello World" deck with no source file. The import command checks the core Python packages; the run checks project initialization, SVG authoring, validation, and export together. Success means a PPTX appears in the active project's `exports/` directory and the file opens in a presentation application. See the [Windows installation smoke test](./windows-installation.md).
-
-## Q: Do I need to create `projects/<name>` manually, and which `exports/` contains my deck?
+### Q: Do I need to create `projects/<name>` manually, and which `exports/` contains my deck?
 
 No. In an agent-driven run, Generate Step 2 creates the active project, normally under `<working-folder>/projects/<generated-project-name>/`, and reports its exact path. With the default exporter path, the deck belongs to that project:
 
@@ -102,19 +65,19 @@ No. In an agent-driven run, Generate Step 2 creates the active project, normally
 <active-project>/exports/<project-name>_<timestamp>.pptx
 ```
 
-That is not an unqualified `exports/` at the repository root. An explicitly supplied output path is the exception. See [Generate project initialization and export](../skills/ppt-master/workflows/generate-pptx.md) and the [working-folder explanation](./getting-started.md#set-up-the-installation-and-working-folders).
+That is not an unqualified `exports/` at the repository root. An explicitly supplied output path is the exception. See [Generate project initialization and export](../skills/ppt-master/workflows/generate-pptx.md) and the [working-folder explanation](./getting-started.md).
 
-## Q: Can I use AI-generated images in my presentation?
+### Q: Can I use AI-generated images in my presentation?
 
 Yes. When the agent host exposes a native image tool, PPT Master can use it without a separate provider image-generation API key. It can also use the built-in `image_gen.py` through a configured provider. Choose "AI generation" for the image approach; you can explicitly ask the agent to use its own image tool. You can also place your own images in the project's `images/` folder.
 
-## Q: Why are there no icons? Are icons supposed to appear on every slide?
+### Q: Why are there no icons? Are icons supposed to appear on every slide?
 
 No per-slide icon coverage is required. `No base icons` is a valid confirmed choice alongside emoji, bundled SVG icons, and custom project icons. `icons.inventory` indexes the curated prepared pool without assigning icons to pages. The author uses an icon only when it serves that page's communication task, so a deck or page may use none. AI-generated illustrated-icon slices are image assets under a separate path and are also optional.
 
 See the [Strategist icon choice](../skills/ppt-master/references/strategist.md) and [Executor icon usage](../skills/ppt-master/references/executor-base.md).
 
-## Q: I don't have an image-generation API key — can I still get images?
+### Q: I don't have an image-generation API key — can I still get images?
 
 Yes. If the agent host exposes native image generation, choose "AI generation" and ask it to use its own image tool; this needs no provider image API key. Otherwise, pick "Web-sourced" in the Strategist's Image Usage step. PPT Master ships a zero-config `image_search.py` that searches openly-licensed images across Openverse and Wikimedia Commons. Zero-config search is a fallback: it works immediately, but quality can be uneven because many results are ordinary user uploads.
 
@@ -122,19 +85,19 @@ For better contemporary stock photography, set `PEXELS_API_KEY` and/or `PIXABAY_
 
 Be clear on what this buys you: **web search only finds *a* relevant, downloadable, license-clean image — it does not guarantee the image is good or right for that page**, because ranking sees text metadata, not the picture. During generation a multimodal model reads a thumbnail to sanity-check and re-queries a poor fit, but **the most reliable route to high quality is to search yourself**: find a better image anywhere, hand the AI its URL, and it downloads and swaps it in via `image_search.py --from-url <url>` (recorded as a manual source; rights are yours to verify). Replacement can happen any time — mid-generation or from live preview — without stopping the run. In short: treat web search as a placeholder fallback and manual picking as the polish step.
 
-## Q: Can I turn AI-generated slide mockups or screenshots into editable PowerPoint slides?
+### Q: Can I turn AI-generated slide mockups or screenshots into editable PowerPoint slides?
 
 Yes. Provide one or more images and ask to reconstruct the represented pages as an editable PPTX; PPT Master routes that request to the **Image to PPTX** ([`image-to-pptx`](../skills/ppt-master/workflows/profiles/image-to-pptx.md)) profile. It currently requires Codex. Other agent hosts have not been adapted for this profile, so their behavior is not supported or promised. It first normalizes every input into one ordered page-frame roster, so slide count follows represented pages rather than file count.
 
 Ordinary visible text is rebuilt as native editable text. Logos, icons, badges, and decorative graphics use the source directly when it is adequate; when it is too low-resolution, Codex may reconstruct them from the reference, but identity, silhouette, proportions, colors, and wordmarks must remain fixed, and a merely similar substitute is forbidden. Charts, tables, and data graphics are never reconstructed generatively: they must be native objects with verifiable values, exact source assets, or marked `manual_required`. Photo and illustration scenes are rebuilt into at least a clean base plus subject or foreground layers. Multiple non-overlapping objects with padded bounding boxes may share one generated plate and then become independent PowerPoint picture objects through grid slicing or SVG bounding-box crops. AI may reconstruct pixels hidden by the separated layers, but it must not redesign the visible composition. A whole-slide screenshot skin with token editable overlays does not count as reconstruction.
 
-## Q: Can I edit the generated presentations?
+### Q: Can I edit the generated presentations?
 
 Yes. The only PPTX converter in the SVG pipeline is PPT Master's own `svg_output/` → DrawingML conversion. It saves a timestamped native PowerPoint deck to the active project's `exports/`, with text, graphics, and colors directly editable as PowerPoint objects. With the default output path, export copies the authored `svg_output/` to `backup/<timestamp>/svg_output/`, so the same authored deck can be re-exported without re-running the LLM.
 
 `finalize_svg.py` remains a mandatory Step 7 operation in the Generate flow even though native PPTX export reads `svg_output/`. It produces self-contained files in `svg_final/` for visual inspection and for manual insertion into another deck as SVG pictures. Export retains the normal postflight report and default-path backup after the final quality check. PowerPoint's manual **Convert to Shape** command is not a supported round-trip path; use the generated native PPTX when you need editable shapes.
 
-## Q: How does multiline text export? Can PowerPoint reflow it?
+### Q: How does multiline text export? Can PowerPoint reflow it?
 
 By default, a mergeable multiline block exports as one editable PowerPoint text frame. Authored line breaks are retained and PowerPoint automatic wrapping is disabled, so resizing the frame does not rewrite the authored line layout. An ordinary generated frame uses PowerPoint's native **Resize shape to fit text** behavior: deleting a retained break expands the frame instead of leaving text outside it. Imported exact frames and structured multiline placeholder carriers retain their fixed-size behavior.
 
@@ -154,7 +117,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project_path> --no-merge
 
 That mode preserves independent per-line object placement, but a 12-line paragraph becomes 12 textboxes. When chatting with the AI, ask for "automatic text reflow" or "one independent text box per visual line" to select the corresponding export mode.
 
-## Q: Why are font sizes in px, not pt? Do they change on export?
+### Q: Why are font sizes in px, not pt? Do they change on export?
 
 PPT Master works in **unitless px end-to-end** — the confirm page, `spec_lock.md`, and the SVG all carry px; there is no pt layer. The SVG canvas is literally 1280×720 px, so px is the real layout / execution unit, and keeping a single unit avoids the size drift you get when a value is "confirmed as 20pt" but written into the SVG as a different number.
 
@@ -170,7 +133,7 @@ The body baseline is a fixed value per **reading mode** (not a range). This cont
 
 Title, subtitle, footnote and the other roles derive from the body by ratio and snap to clean even px. You can override any role's px value on the confirm page.
 
-## Q: How does PPT Master decide a deck's style?
+### Q: How does PPT Master decide a deck's style?
 
 Two independent choices, locked at confirmation `d`:
 
@@ -179,25 +142,25 @@ Two independent choices, locked at confirmation `d`:
 
 Any mode pairs with any visual style.
 
-## Q: The result looks like only boxes and lines. What run facts should I check first?
+### Q: The result looks like only boxes and lines. What run facts should I check first?
 
 PPT Master has no documented `wireframe` runtime mode and no documented visual-equivalence guarantee between releases, so appearance alone does not identify a version regression. First record the run's mode, visual style, image-usage choice, base-icon choice, Custom Animations setting, and prepared-resource state from `design_spec.md` and `spec_lock.md`.
 
 Next compare the same page in the active project's `svg_output/` with the exported PPTX. If the SVG is already sparse, inspect the planning, resource, and SVG-authoring layers. If the SVG contains the intended objects but the PPTX loses or changes them, inspect the conversion or rendering layer. This boundary follows [Materials → Plan → Realization](./technical-design.md#materials--plan--realization-the-kitchen-contract), and the [Generate workflow](../skills/ppt-master/workflows/generate-pptx.md).
 
-## Q: How is PPT Master priced, and does template reuse reduce token usage?
+### Q: How is PPT Master priced, and does template reuse reduce token usage?
 
 You pay according to your AI usage; PPT Master adds no subscription fee.
 
-The repository documents template reuse as reuse of identity, method, structure, or a recurring application contract. It contains no measured or guaranteed relationship between template reuse and token usage. See the [product positioning](../README.md#product-positioning) and [template boundaries](./templates-guide.md#3-template-boundaries).
+The repository documents template reuse as reuse of identity, method, structure, or a recurring application contract. It contains no measured or guaranteed relationship between template reuse and token usage. See the [product positioning](./project-positioning.md) and [template boundaries](./templates-guide.md#3-template-boundaries).
 
-## Q: Are the charts in the generated PPTX editable?
+### Q: Are the charts in the generated PPTX editable?
 
 By default, charts are rendered as **custom-designed SVG graphics** converted to native PowerPoint shapes — fully editable as shapes (move, recolor, retype, restyle). This is a deliberate default over Excel-driven chart objects: PowerPoint's default charts look generic and dated, and lock decks into rigid templates. SVG charts give you publication-quality visuals you can fine-tune directly in PowerPoint, and they render pixel-consistently across PowerPoint / Keynote / LibreOffice / WPS.
 
 If your workflow specifically requires Excel-driven data editing or PowerPoint's chart/table-specific controls, export with `--native-charts-and-tables`: supported data charts and pure text-grid tables then ship as **PowerPoint-native Chart / Table objects backed by data** (saved as `<active-project>/exports/<name>_<timestamp>_native_charts_tables.pptx`, keeping the deck's own colors instead of PowerPoint's default theme). The default SVG fallback also becomes editable DrawingML shapes, but it has no chart data workbook or table/chart object model. Native objects may look slightly different across PowerPoint / Keynote / LibreOffice / WPS, so the shape-based route remains the visual-stability default.
 
-## Q: Are formulas editable?
+### Q: Are formulas editable?
 
 Yes, in PowerPoint. PPT Master exports both standalone block equations and
 same-paragraph inline formulas as editable OMML, not screenshots or picture
@@ -227,7 +190,7 @@ certification. Formula display and editability in Keynote, WPS, LibreOffice,
 and other non-PowerPoint clients are not supported; PPT Master does not add an
 image fallback for them.
 
-## Q: Can generated slides contain clickable links?
+### Q: Can generated slides contain clickable links?
 
 Yes. PPT Master supports PowerPoint-native links on a whole object or an inline
 text run. External targets use an absolute URI such as `https:` or `mailto:`;
@@ -241,7 +204,7 @@ settings are not authored. See the [PowerPoint ↔ SVG Mapping
 Guide](./powerpoint-svg-mapping.md#10-powerpoint-playback-and-package-features)
 for the carrier and preservation boundaries.
 
-## Q: Why are there no element animations? Were animations removed?
+### Q: Why are there no element animations? Were animations removed?
 
 Animations were not removed. Page transitions are on by default (`fade` 0.4s); per-element object
 animation is **off by default**—a page appears as a whole instead of having
@@ -268,7 +231,7 @@ python3 skills/ppt-master/scripts/svg_to_pptx.py <project> -a auto --animation-t
 
 For common commands, Start-mode guidance, and object-level customization, see [Animations & Transitions](./animations.md). Exact effect and validation behavior remains in the linked execution reference.
 
-## Q: Which AI model works best?
+### Q: Which AI model works best?
 
 **Claude** (Opus / Sonnet) is the recommended and most tested model. SVG layout requires precise absolute-coordinate calculations (font size x character count x container width), and Claude handles this significantly better than alternatives.
 
@@ -276,7 +239,7 @@ For common commands, Start-mode guidance, and object-level customization, see [A
 
 Other models (Gemini, GLM, MiniMax, etc.) vary in quality. In general, models with stronger frontend/visual capabilities produce better results.
 
-## Q: Someone said PPT Master is "just a toy" — is that fair?
+### Q: Someone said PPT Master is "just a toy" — is that fair?
 
 No. PPT Master is a presentation workflow, not a model or a complete agent. It supplies presentation-specific reasoning, contracts, project state, deterministic conversion, and quality gates; the selected model still sets the quality ceiling. Evaluating the workflow with a weak or small-context model is like test-driving a sports car in first gear and concluding it is slow.
 
@@ -291,7 +254,7 @@ If the results you've seen look mediocre, check your setup before concluding any
 
 One last thing: this is a free, solo-maintained open-source project. If it fits your needs, use it — I'm glad it helps; if it doesn't, pick another tool. Sincere feedback and suggestions are always welcome, because that's how the project gets a little better over time.
 
-## Q: Text overflows or elements are misaligned — what can I do?
+### Q: Text overflows or elements are misaligned — what can I do?
 
 The cause depends on where the mismatch appears. If the source SVG already overflows or is misaligned, it is usually an authoring/layout problem: the model must calculate coordinates, font metrics, and container sizes correctly. If the SVG preview is correct but the exported PPTX differs, that may be a converter or renderer bug and should be reported with both artifacts.
 
@@ -301,13 +264,13 @@ The cause depends on where the mismatch appears. If the source SVG already overf
 3. If the SVG itself is repeatedly wrong, use a stronger model or ask the AI to fix its coordinates directly
 4. Remember: the generated PPTX is a **high-quality editable draft**, not a sealed final deliverable — minor finishing adjustments in PowerPoint are expected
 
-## Q: How long does a presentation take to generate?
+### Q: How long does a presentation take to generate?
 
 A typical 10–15 page presentation takes about **10–20 minutes** with a fast model. Generation is **intentionally serial** (one page at a time) to maintain visual consistency across slides — parallel generation was tested and produced inconsistent styles.
 
 If generation feels slow, check your model's token throughput. The bottleneck is usually the model's output speed, not the scripts.
 
-## Q: Will long decks blow out the context window in one shot?
+### Q: Will long decks blow out the context window in one shot?
 
 Default recommendation: **continuous one-shot generation**. 10–15 page decks fit comfortably in a 200K window, and cross-page visual consistency is best when the Executor can see prior pages in the same session (it actively aligns style, font sizes, and rhythm).
 
@@ -317,13 +280,13 @@ Only when signals are heavy (≥ 18 pages, thick source material, or substantial
 
 Split mode is a **compromise** — the fresh session pays the fixed cost of reloading the Generate authority and required execution references, but drops the planning-session noise and reuses the freed budget to re-read `sources/` for richer slide content. **Not needed when signals are normal**; the hint won't appear, and you can always ignore it and stay in continuous mode.
 
-## Q: Can I preview or fix individual pages before the full export?
+### Q: Can I preview or fix individual pages before the full export?
 
 Yes. You can **interrupt the workflow at any time** — after the first few pages are generated, review them and give feedback. The AI can regenerate specific pages based on your comments. You don't need to wait until the end to make corrections.
 
 For post-generation fixes, simply tell the AI: "Page 3 has a layout issue — the title overlaps the chart" and it will fix that specific SVG.
 
-## Q: I have an existing PPT and want to build on it — which route should I use?
+### Q: I have an existing PPT and want to build on it — which route should I use?
 
 Think of "using an existing PPT" as two questions: **keep its content or not**, and **keep its design (layout + visuals) or not**. The four combinations map to three processing paths plus the option to keep the original unchanged:
 
@@ -346,7 +309,7 @@ There is also one orthogonal route: if you don't want to produce a deck right no
 
 ---
 
-## Q: I already have a finished `.pptx` — can I reuse its design and just fill in new content?
+### Q: I already have a finished `.pptx` — can I reuse its design and just fill in new content?
 
 Yes — this is the **Edit Native PPTX** route, separate from Generate. Give the AI your existing `.pptx` plus your material (or a topic) and ask it to "fill this deck with the new content" or "fill this back into the template". It imports the deck into a source-preserving round-trip workspace under `projects/`, treats the source pages as a native slide library, and lets you choose, reorder, repeat, or omit pages before editing selected content.
 
@@ -354,7 +317,7 @@ Unchanged output pages are referenced and restored byte-for-byte. On an edited p
 
 ---
 
-## Q: Content landed in unexpected places — how do I see what PPT Master detected in my `.pptx`?
+### Q: Content landed in unexpected places — how do I see what PPT Master detected in my `.pptx`?
 
 Edit Native PPTX and Create Template each write a readable inventory before authoring begins. Read it to see which pages and objects were recognized.
 
@@ -379,7 +342,7 @@ Note that Create Template produces a reusable template workspace, not a filled d
 
 ---
 
-## Q: Can I turn a company `.pptx` into a reusable workspace? Which kind should I choose?
+### Q: Can I turn a company `.pptx` into a reusable workspace? Which kind should I choose?
 
 Yes, through an explicit `/create-template` request. A complete source deck does not by itself imply `Deck`; choose the kind by what must remain reusable:
 
@@ -394,13 +357,13 @@ Create Template confirms the brief before writing either an indexed `library` wo
 
 ---
 
-## Q: Does registering a template make every future deck use it automatically?
+### Q: Does registering a template make every future deck use it automatically?
 
 No. Registration makes a workspace discoverable; it does not select it. The template must still be confirmed in Stage 1. Supplying exactly one workspace root can preselect it there, but does not bypass confirmation; supplying several roots leaves them as unselected candidates. A raw `.pptx`, an inner `templates/` directory, a bare template name, or a style phrase is not a workspace selection. See [How selection works](./templates-guide.md#how-selection-works).
 
 ---
 
-## Q: How do I create a custom template?
+### Q: How do I create a custom template?
 
 Want to turn a PPT you love into a reusable template for PPT Master? Here's how:
 
