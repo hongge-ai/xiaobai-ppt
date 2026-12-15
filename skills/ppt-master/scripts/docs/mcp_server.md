@@ -118,7 +118,18 @@ check renamed sources or ask the user before proceeding.
 PPTX in `exports/` produced after confirmation with the confirmed slide count.
 When SVG pages or a quality report exist, run the final canonical quality check
 with `--json` and export afterwards. The report must pass the exporter's gate
-for the current pages. Rejection keeps the run open for repair and retry;
+for the current pages.
+
+Generate projects also require [visual review](../../workflows/stages/visual-review.md)
+of every rendered page before export. Any of `design_spec.md`,
+`example_reference.json` or `template_install.json` identifies such a project;
+omitting the design spec does not exempt a curated example. `finish_task` checks
+[current page evidence](svg-pipeline.md#visual_reviewpy) and rejects missing
+pages, stale renders, unresolved findings or a PPTX older than the reviews.
+After repairs, repeat the final check, render and inspect affected pages again,
+update their `.review/<stem>.json` reports, then re-export before retrying.
+
+Rejection keeps the run open for repair and retry;
 `failed` does not require a deliverable. Cancelled tasks cannot be reclaimed
 or updated. Completed task views omit invalid or stale exports.
 

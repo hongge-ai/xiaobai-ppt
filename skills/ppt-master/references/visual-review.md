@@ -8,7 +8,7 @@ Required order: Executor finishes page → `svg_quality_checker.py` passes → `
 
 ## §0.1 Subagent inputs
 
-Each subagent processes a batch of pages (§6.1) with these inputs: (1) the page batch — `(svg_path, png_path, page_role, canvas)` records, `svg_path` under `<project>/svg_output/`, `png_path` under `<project>/.preview/`, `page_role` one of `cover` / `chapter` / `tldr` / `content` / `data` / `closing` / `breathing` parsed from `design_spec.md §IX` by the orchestrator (never guessed), `canvas` copied verbatim from the renderer record (`view_box`, `width` / `height`, `png_width` / `png_height`; never assumed or recomputed); (2) this rubric's path; (3) `<project>/design_spec.md` read-only — §IX is the truth for what the page should deliver; (4) `<project>/spec_lock.md` read-only; (5) a Style Review Focus excerpt, only when an installed `templates/design_spec.style.<id>.md` exists, with its source path and exact §VII wording; (6) writable `<project>/.review/`.
+Each subagent processes a batch of pages (§6.1) with these inputs: (1) the page batch — `(svg_path, png_path, page_role, canvas)` records, `svg_path` under `<project>/svg_output/`, `png_path` under `<project>/.preview/`, `page_role` one of `cover` / `chapter` / `tldr` / `content` / `data` / `closing` / `breathing` parsed from `design_spec.md §IX` by the orchestrator (never guessed), `canvas` copied verbatim from the renderer record (`view_box`, `width` / `height`, `png_width` / `png_height`; never assumed or recomputed); (2) this rubric's path; (3) `<project>/design_spec.md` read-only — §IX is the truth for what the page should deliver; (4) `<project>/spec_lock.md` read-only; (5) a Style Review Focus excerpt, only when requested and an installed `templates/design_spec.style.<id>.md` exists, with its source path and exact §VII wording; (6) writable `<project>/.review/`.
 
 Read inputs 2–5 once at the start, then iterate the batch sequentially: apply the rubric → apply any Style supplement → write `<project>/.review/<page>.json` → next page. Style Review Focus is supplemental acceptance context, not a second rubric: it cannot add Hard rules, weaken §§1–3, or authorize content, identity, or structural edits. Record a clearly unmet focus item as `rule: "STYLE"`; fix it only when the rubric already permits that atomic edit, otherwise add a `needs_human_items` entry with a suggested fix.
 
@@ -30,7 +30,7 @@ Detection order, sequential within one subagent: H1 → H2 → H7 (structure), H
 
 ### §1.1 Brand-token contrast escalation
 
-If H4 fires and the foreground or background is a brand token from `spec_lock.md`, the violation repeats on every page using that token, so do not touch the SVG — even a scrim or size escalation is a brand-level decision. Record the finding under `needs_human_items` with `rule: "H4"`, the element selector, and a `suggested_fix_summary` naming brand-level options (e.g. "raise body-text token from `#6E7681` to `#8B949E` deck-wide"), and append it to `<project>/.review/brand_review.json` (append-only, one entry per distinct token+context pair). The page's `status` is `needs_human` when H4 is its only Hard hit; otherwise it finishes `fixed` with the H4 entry alongside. The orchestrator aggregates brand findings at the end of the run.
+If H4 fires and the foreground or background is a brand token from `spec_lock.md`, the violation repeats on every page using that token, so do not touch the SVG — even a scrim or size escalation is a brand-level decision. Record the finding under `needs_human_items` with `rule: "H4"`, the element selector, and a `suggested_fix_summary` naming brand-level options (e.g. "raise body-text token from `#6E7681` to `#8B949E` deck-wide"), and append it to `<project>/.review/brand_review.json` (append-only, one entry per distinct token+context pair). Keep the page at `needs_human` until resolved. The orchestrator aggregates brand findings at the end of the run.
 
 ## §2 Soft rules (act only when clearly bad)
 
@@ -49,6 +49,10 @@ When in doubt, leave it — under-fixing beats oscillation. A soft hit whose sam
 | S9 | Image-text relationship | caption > 60 px from its image; text on a busy image without scrim; image clearly purposeless | tighten / add scrim / remove |
 | S10 | Breathing violation | `page_role = breathing` with a ≥ 3 rounded-card grid | replace with naked text / single hero |
 
+### §2.1 Page and sequence judgment
+
+Compare the full render with §IX and adjacent pages. Identify the focal point and reading path. Flag weak composition when hierarchy obscures the takeaway, empty space when it strands related evidence, repetition when identical layouts hide different relationships, and irrelevant imagery when it distracts from or misrepresents the claim. Preserve purposeful whitespace, recurring navigation, deliberate pacing and source fidelity. Record concrete visible evidence and the effect on the reader in `design_intent_check.note`. Escalate structural or asset changes rather than making them within the rubric.
+
 ## §3 Don't-touch
 
 Equal weight to §1: brand decisions (color tokens, font families, geometry style from `spec_lock.md` / brand directory); layout restructure (column counts, chart types, sections); content (no added or removed copy — only position, font-size within the role anchor `±2px`, spacing, letter-spacing, alignment, scrim); other files (`design_spec.md`, `spec_lock.md`, `animations.json`, `image_prompts.json`, `images/`, other pages' SVGs); atomicity (one edit per fix, no bulk multi-element replacement). A "violation" that requires reinterpreting `design_spec.md` → `needs_human` with a one-line `suggested_fix_summary`.
@@ -61,11 +65,11 @@ Before any rule: the PNG exists and is non-empty; its dimensions equal the recor
 
 ### §4.1 Iteration loop
 
-Default budget is **1 iteration**; more requires explicit opt-in in the orchestrator prompt and roughly doubles render cost per iteration. Iteration 1: scan all Hard + Soft → fix → re-render only if budget ≥ 2. Iteration 2 (opt-in): re-verify changed elements + scan for new Hard hits → fix → re-render. Iteration 3 (opt-in): report only. Hard rules have no per-round cap; Soft rules ≤ 2 fixes per iteration, remainder to `untouched_concerns`.
+Default budget: one repair pass. Always inspect the new render after changes, even when the repair budget is exhausted. Escalate unresolved issues rather than marking them fixed.
 
 ### §4.2 Termination conditions
 
-Rollback: a fix introduces a new Hard hit → `cp` the backup back, status `needs_human`, record "rolled back fix X — created Hard Y". Soft thrash (budget ≥ 2): iteration 2 introduces a new Soft hit → stop, `needs_human`, "fixes are competing". Clean exit: zero Hard hits and ≤ 1 Soft hit remaining → `ok` if nothing was applied, `fixed` otherwise.
+Rollback: a fix introduces a new Hard hit → `cp` the backup back, status `needs_human`, record "rolled back fix X — created Hard Y". Soft thrash (budget ≥ 2): iteration 2 introduces a new Soft hit → stop, `needs_human`, "fixes are competing". Clean exit: no unresolved findings and the page job met → `ok` if nothing was applied, `fixed` otherwise.
 
 ### §4.3 Backup discipline
 
@@ -73,15 +77,17 @@ Before the first edit on a page in iteration `N`: `cp <project>/svg_output/<page
 
 ## §5 Output schema
 
-One file per page at `<project>/.review/<page>.json`; every `needs_human_items` entry carries a `suggested_fix_summary`, never a bare problem description.
+Use empty arrays for absent findings, untouched concerns and human decisions. One file per page at `<project>/.review/<page>.json`; every `needs_human_items` entry carries a `suggested_fix_summary`, never a bare problem description.
 
 ```json
 {
   "page": "02_three_steps.svg",
+  "svg_sha256": "<renderer svg_sha256>",
+  "png_sha256": "<renderer png_sha256>",
   "page_role": "content",
   "canvas": {"view_box": [0, 0, 1242, 1660], "width": 1242, "height": 1660, "png_width": 1242, "png_height": 1660},
   "status": "ok" | "fixed" | "needs_human" | "render_failed" | "prereq_failed",
-  "iterations_run": 1,
+  "iterations_run": 2,
   "screenshot_paths": [".preview/02_three_steps.png", ".preview/02_three_steps.iter1.png"],
   "findings": [{
     "iter": 1, "rule": "S6", "severity": "soft",

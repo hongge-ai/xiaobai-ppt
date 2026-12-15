@@ -28,6 +28,7 @@ Output: JSON summary printed to stdout, PNGs written to <project>/.preview/.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import math
@@ -47,7 +48,6 @@ from server_common import lock_pid, process_alive, read_lock
 from slide_roster import discover_slide_svgs
 from svg_to_pptx.canvas_contract import parse_project_svg_root
 
-configure_utf8_stdio()
 
 
 # Histogram threshold: PNG counts as "all background" if a single quantized
@@ -105,16 +105,9 @@ def is_all_background(png_bytes: bytes) -> bool:
         return False
 
     img = Image.open(io.BytesIO(png_bytes)).convert('RGB')
-    pixels = img.getdata()
-    total = img.width * img.height
-    if total == 0:
-        return True
-    counts: dict[tuple[int, int, int], int] = {}
-    for r, g, b in pixels:
-        key = (r >> 4, g >> 4, b >> 4)
-        counts[key] = counts.get(key, 0) + 1
-    dominant = max(counts.values())
-    return dominant / total >= ALL_BG_THRESHOLD
+    quantized = img.point([value >> 4 for value in range(256)] * 3)
+    counts = quantized.getcolors(maxcolors=4096)
+    return max(count for count, _ in counts) / (img.width * img.height) >= ALL_BG_THRESHOLD
 
 
 def fetch_slide_content(server_url: str, page_name: str, timeout: float = 5.0) -> str:
@@ -155,6 +148,67 @@ def parse_slide_canvas(svg_content: str, page_name: str) -> dict:
     }
 
 
+GENERATE_MARKERS = ('design_spec.md', 'example_reference.json', 'template_install.json')
+
+
+def requires_visual_review(project: Path) -> bool:
+    """Recognize Generate projects even before the curated example gets its spec."""
+    return any((project / name).is_file() for name in GENERATE_MARKERS)
+
+
+def _validate_page(project: Path, svg: Path) -> None:
+    from PIL import Image
+
+    report = project / '.review' / f'{svg.stem}.json'
+    row = json.loads(report.read_text(encoding='utf-8'))
+    if not isinstance(row, dict) or row.get('page') != svg.name:
+        raise ValueError('wrong review page')
+    if row.get('status') not in ('ok', 'fixed'):
+        raise ValueError('review not passed')
+    intent = row.get('design_intent_check')
+    if (not isinstance(intent, dict) or intent.get('render_delivers') is not True
+            or not isinstance(intent.get('note'), str) or not intent['note'].strip()):
+        raise ValueError('missing visual judgment or unmet design intent')
+    findings = row.get('findings')
+    if (row.get('needs_human_items') != [] or row.get('untouched_concerns') != []
+            or not isinstance(findings, list) or any(
+                not isinstance(hit, dict) or not hit.get('fix_applied')
+                or type(hit.get('verified_in_iter')) is not int
+                or type(hit.get('iter')) is not int or hit['verified_in_iter'] <= hit['iter']
+                for hit in findings)):
+        raise ValueError('unresolved or unverified findings')
+    source = svg.read_bytes()
+    png = (project / '.preview' / f'{svg.stem}.png').read_bytes()
+    if (row.get('svg_sha256') != hashlib.sha256(source).hexdigest()
+            or row.get('png_sha256') != hashlib.sha256(png).hexdigest()):
+        raise ValueError('stale SVG or PNG evidence')
+    canvas = parse_slide_canvas(source.decode('utf-8'), svg.name)
+    with Image.open(io.BytesIO(png)) as image:
+        if image.format != 'PNG' or image.size != (canvas['png_width'], canvas['png_height']):
+            raise ValueError('wrong preview format or dimensions')
+        image.verify()
+    if is_all_background(png):
+        raise ValueError('blank preview')
+
+
+def validate_visual_review(project_path: Path, svg_files: list[Path]) -> None:
+    """Require current rendered evidence for every supplied Generate page."""
+    if not svg_files:
+        raise ValueError('visual review requires rendered SVG pages')
+    for svg in svg_files:
+        try:
+            _validate_page(project_path, svg)
+        except (OSError, ValueError, SyntaxError) as exc:
+            raise ValueError(f'{svg.name}: {exc}; render and repeat visual review') from exc
+    brand = project_path / '.review' / 'brand_review.json'
+    if brand.exists():
+        try:
+            if json.loads(brand.read_text(encoding='utf-8')) != []:
+                raise ValueError('resolve outstanding brand review items')
+        except (OSError, ValueError) as exc:
+            raise ValueError(f'{brand}: {exc}') from exc
+
+
 def render_pages(server_url: str, pages: list[str], preview_dir: Path) -> list[dict]:
     """Render all requested pages in a single browser session.
 
@@ -169,12 +223,17 @@ def render_pages(server_url: str, pages: list[str], preview_dir: Path) -> list[d
     records: list[dict] = []
 
     inject_js = """
-({svgContent, width, height}) => {
+async ({svgContent, width, height, base}) => {
     document.documentElement.innerHTML =
-        '<head><style>html,body{margin:0;padding:0;background:#0E1116;overflow:hidden}'
+        '<head><base href="' + base + '"><style>html,body{margin:0;padding:0;background:#0E1116;overflow:hidden}'
         + ' svg{display:block;width:' + width + 'px;height:' + height + 'px}</style></head>'
         + '<body>' + svgContent + '</body>';
-    return { len: svgContent.length };
+    await document.fonts.ready;
+    await Promise.all(Array.from(document.querySelectorAll('svg image'), node => {
+        const image = new Image();
+        image.src = node.href.baseVal;
+        return image.decode();
+    }));
 }
 """
 
@@ -185,6 +244,8 @@ def render_pages(server_url: str, pages: list[str], preview_dir: Path) -> list[d
             for page_name in pages:
                 rec: dict = {'page': page_name, 'ok': False}
                 try:
+                    source = preview_dir.parent / 'svg_output' / page_name
+                    digest = hashlib.sha256(source.read_bytes()).hexdigest()
                     svg_content = fetch_slide_content(server_url, page_name)
                     canvas = parse_slide_canvas(svg_content, page_name)
                     rec['canvas'] = canvas
@@ -209,6 +270,7 @@ def render_pages(server_url: str, pages: list[str], preview_dir: Path) -> list[d
                     })
                     pg.goto(server_url, wait_until='domcontentloaded')
                     pg.evaluate(inject_js, {
+                        'base': server_url.rstrip('/') + '/svg_output/',
                         'svgContent': svg_content,
                         'width': canvas['width'],
                         'height': canvas['height'],
@@ -217,6 +279,10 @@ def render_pages(server_url: str, pages: list[str], preview_dir: Path) -> list[d
                     pg.wait_for_timeout(100)
                     png_bytes = pg.screenshot(type='png', full_page=False)
 
+                    if digest != hashlib.sha256(source.read_bytes()).hexdigest():
+                        raise ValueError('SVG changed during rendering; retry this page')
+                    rec['svg_sha256'] = digest
+                    rec['png_sha256'] = hashlib.sha256(png_bytes).hexdigest()
                     out_path.write_bytes(png_bytes)
                     rec['path'] = str(out_path)
                     rec['bytes'] = len(png_bytes)
@@ -301,6 +367,7 @@ def check_server(server_url: str, project_path: Path) -> None:
 
 
 def main() -> int:
+    configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description='Render project SVGs to PNGs for visual review.',
     )
@@ -344,7 +411,7 @@ def main() -> int:
         _safe_print(str(e))
         _safe_print(
             'start it with:\n'
-            f'    python3 skills/ppt-master/scripts/svg_editor/server.py {project_path}'
+            f'    python3 skills/ppt-master/scripts/workbench/server.py --daemon'
         )
         return 2
 

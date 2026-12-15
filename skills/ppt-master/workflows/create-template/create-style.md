@@ -27,7 +27,7 @@ Enter only after [`Create Template`](../create-template.md) dispatches `kind: st
 
 ## 2. Style Brief and Schema
 
-Add to Create Template Step 2 (all required): Style ID (filesystem-safe portable slug) and display name; best fit (reusable decision/explanation/expression situations without binding audience or outcome); reusable intent; communication method (argument flow, page-message discipline, claim/evidence treatment; preferred mode optional); page-role vocabulary (roles, jobs, evidence obligations, composition tendencies — no order or inclusion policy); evidence and data expression (chart, table, source, editability guidance without numeric quotas); visual-system defaults (composition, density, decoration, color behavior, native-text character; seeds and literal fallbacks optional; carrier and construction eligibility stay downstream); image and icon direction (rendering, centrality, recurrence, treatment defaults without source restrictions, inventory, or page mapping); review focus (checks applied only if the user explicitly activates visual review).
+Add to Create Template Step 2 (all required): Style ID (filesystem-safe portable slug) and display name; best fit (reusable decision/explanation/expression situations without binding audience or outcome); reusable intent; communication method (argument flow, page-message discipline, claim/evidence treatment; preferred mode optional); page-role vocabulary (roles, jobs, evidence obligations, composition tendencies — no order or inclusion policy); evidence and data expression (chart, table, source, editability guidance without numeric quotas); visual-system defaults (composition, density, decoration, color behavior, native-text character; seeds and literal fallbacks optional; carrier and construction eligibility stay downstream); image and icon direction (rendering, centrality, recurrence, treatment defaults without source restrictions, inventory, or page mapping); review focus (explicitly requested supplemental checks for Generate visual review).
 
 ```markdown
 ---
@@ -80,7 +80,7 @@ keywords: [<three-to-five discovery tags>]
 
 ## VII. Review Focus
 <!-- visual-review-trigger: explicit-user-only -->
-> Apply only after the user explicitly activates visual review. It never triggers that stage.
+> Apply only as an explicitly requested supplement to Generate visual review. It never triggers that stage.
 - <style-specific check>
 ```
 

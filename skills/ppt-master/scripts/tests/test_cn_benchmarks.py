@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise five Chinese release scenarios through Workbench and native export."""
+"""Engineering fixtures for Workbench and native export, not AI or release acceptance."""
 
 import io
 import json
@@ -8,7 +8,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
@@ -19,6 +18,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
+from svg_to_pptx.pptx_package.builder import create_pptx_with_native_svg
 from workbench import server
 
 
@@ -70,7 +70,7 @@ def shapes_in(shapes):
             yield shape
 
 
-class ChineseBenchmarks(unittest.TestCase):
+class ChineseExportFixtures(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -100,7 +100,7 @@ class ChineseBenchmarks(unittest.TestCase):
                              capture_output=True, encoding='utf-8', timeout=120)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-    def benchmark(self, pages, *, canvas='ppt169', sources=None, pictures=()):
+    def export_fixture(self, pages, *, canvas='ppt169', sources=None, pictures=()):
         width, height = (1024, 768) if canvas == 'ppt43' else (1280, 720)
         examples = self.tool('list_examples')['examples']
         example = next(e for e in examples if e['canvas'] == canvas)
@@ -162,10 +162,12 @@ class ChineseBenchmarks(unittest.TestCase):
         self.cli('svg_quality_checker.py', project, '--canonical-authoring', '--stage', 'final', '--json')
         report = json.loads((project / 'validation/svg_quality_report.json').read_text('utf-8'))
         self.assertEqual(report['summary']['errors'], 0, report)
-        self.cli('svg_to_pptx.py', project)
-        files = list((project / 'exports').glob('*.pptx'))
-        self.assertEqual(len(files), 1, files)
-        path = files[0]
+        # Exercise only the compiler; these fixtures have no visual review and cannot be delivered.
+        path = project / 'exports' / 'engineering-fixture.pptx'
+        self.assertTrue(create_pptx_with_native_svg(
+            sorted((project / 'svg_output').glob('*.svg')), path, resource_root=project,
+            canvas_format=canvas, pptx_structure='flat', use_compat_mode=False,
+            workers=1, verbose=False, primary_language='zh-CN'))
         deck = Presentation(path)
         self.assertEqual(len(deck.slides), len(pages))
         self.assertAlmostEqual(deck.slide_width / deck.slide_height, width / height, places=3)
@@ -180,14 +182,10 @@ class ChineseBenchmarks(unittest.TestCase):
                 if index == i:
                     blobs = [s.image.blob for s in shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE]
                     self.assertIn((project / 'images' / f'{name}.png').read_bytes(), blobs)
-        finished = self.tool('finish_task', task_id=tid, status='done')
-        self.assertEqual(finished['runtime']['state'], 'done')
-        exports = self.tool('get_exports', task_id=tid)['exports']
-        self.assertEqual([item['name'] for item in exports], [path.name])
-        self.assertEqual(urlsplit(exports[0]['preview_url']).fragment, f'/task/{tid}/preview')
-        with self.client.get(urlsplit(exports[0]['url']).path) as download:
-            self.assertEqual(download.status_code, 200)
-            self.assertEqual(download.data, path.read_bytes())
+        params = {'name': 'finish_task', 'arguments': {'task_id': tid}}
+        blocked = self.rpc('tools/call', params).json['result']
+        self.assertTrue(blocked.get('isError'), blocked)
+        self.assertIn('视觉复核', blocked['content'][0]['text'])
 
     def test_quarterly_report(self):
         bars = ''
@@ -195,7 +193,7 @@ class ChineseBenchmarks(unittest.TestCase):
             y = 216 + i * 99
             bars += text(72, y + 29, month) + rect(180, y, revenue * 1.6, 36, JADE)
             bars += text(205 + revenue * 1.6, y + 29, str(revenue))
-        self.benchmark([
+        self.export_fixture([
             ('二季度经营复盘', '续约贡献主要增量，下季度优先保障交付。', text(72, 345, '1,200 万元', 84)
              + text(78, 424, '季度收入　｜　环比增长 20%')),
             ('月度收入持续上行', '六月收入较四月增加 160 万元。', text(72, 183, '收入（万元）', 22) + bars),
@@ -210,7 +208,7 @@ class ChineseBenchmarks(unittest.TestCase):
             table += rect(72, y, 1100, 72, JADE if i == 0 else '#DCEBE4')
             for x, value in zip((94, 442, 782), row):
                 table += text(x, y + 46, value, color=PAPER if i == 0 else INK)
-        self.benchmark([
+        self.export_fixture([
             ('门店补货试点提案', '申请两周试点，先验证缺货提醒能否缩短响应时间。', lines('试点范围｜城南店生鲜组')),
             ('两种上线方案', '选择分店试点，控制首轮培训成本。', table),
             ('补货处理流程', '店长每日核对未关闭的提醒。', lines('① 货架员扫码登记缺货', '↓ 系统按配送批次汇总',
@@ -240,10 +238,10 @@ class ChineseBenchmarks(unittest.TestCase):
                           + text(72, 342, detail, 24)))
         pages.append(('试行与复盘', '第四周由馆长主持服务复盘。', lines('先调整开放时段和入口标识',
                                                         '再核对图书周转、候补签到与排队记录')))
-        self.benchmark(pages, sources=sources)
+        self.export_fixture(pages, sources=sources)
 
     def test_teaching_courseware(self):
-        self.benchmark([
+        self.export_fixture([
             ('湖畔写生课', '学习目标：用三种色阶区分空间层次。', lines('《风景观察》课堂练习')),
             ('观察远近层次', '【观察】远山与近岸，哪一处颜色更深？',
              picture('lake', 72, 206, 540, 300) + text(660, 288, '远山偏浅。') + text(660, 383, '近岸偏深。')),
@@ -257,7 +255,7 @@ class ChineseBenchmarks(unittest.TestCase):
             return (picture(name, 72, 190, 792, 440) + rect(770, 260, 430, 264, INK)
                     + rect(806, 292, 162, 52, JADE) + text(824, 328, badge, 24, PAPER)
                     + text(806, 414, headline, 36, PAPER) + text(806, 474, detail, 24, PAPER))
-        self.benchmark([
+        self.export_fixture([
             ('湖岸手记', '以山水的层次建立湖岸茶铺的品牌识别。', hero('dawn', '晨间系列', '山影初醒', '青绿来自清晨的第一层山影')),
             ('暮色入盏', '把湖面最后一束暖光留在秋季包装上。', hero('evening', '秋季限定', '落日余温', '朱砂橙与湖绿形成冷暖呼应')),
             ('从茶盏到门店', '秋季上新时同步更新杯套、货架与橱窗。', lines('杯套｜保留连续的山脊线',
