@@ -120,7 +120,7 @@ The Workbench serves JSON-RPC at `POST /mcp` under its localhost Host and
 Origin checks. The task page provides a relay prompt and configuration for
 stdio and Streamable HTTP. A connected client claims the submitted task,
 publishes an outline for review and reports progress into the bound project.
-See [MCP server](mcp_server.md) for the tool contract and client setup.
+See [MCP server](mcp_server.md) for the tool contract and client setup. The MCP initialization response reports the same application version as `/api/health` in `serverInfo.version`; `protocolVersion` is negotiated separately.
 
 ## Page map
 

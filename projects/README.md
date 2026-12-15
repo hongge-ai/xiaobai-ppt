@@ -51,6 +51,12 @@ Projects can remain at different stages and do not necessarily have all artifact
 - `svg_output/` has been generated, but post-processing has not yet been executed
 - `svg_final/` is a self-contained visual preview, and `exports/*.pptx` is complete
 
+## Workspace cleanup
+
+- Keep user projects, including unfinished projects without exports. Preserve `.workbench/` task records, uploads, assignments and runtime state. Git does not back up these files.
+- Run benchmarks in temporary project roots. Before archiving old demos or `.e2e/` reports, check for task references, active runs and user material. Move confirmed test data outside the checkout and retain the original folder names for recovery.
+- `.workbench/page-previews/` is a regenerable cache. Clear it only while previews are idle. Do not use a blanket `git clean -fdX` to clear caches.
+
 ## Notes
 
 - Contents under this directory are excluded by `.gitignore`
