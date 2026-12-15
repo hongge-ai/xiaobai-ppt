@@ -14,6 +14,7 @@ from flask import jsonify, request
 import agent_bridge
 from confirm_ui.outline_store import outline_paths, publish_outline, read_outline_view
 from project_management.cli import ProjectManager
+from visual_review import GENERATE_MARKERS, requires_visual_review, validate_visual_review
 
 VERSIONS = ('2025-03-26', '2024-11-05')
 TYPES = {'string': str, 'boolean': bool, 'object': dict, 'integer': int}
@@ -169,6 +170,14 @@ def _check_delivery(project, exports):
         if not passed:
             raise ToolInputError('请运行最终 SVG 质量检查（--canonical-authoring --stage final --json），修复问题后重新导出。')
         threshold = max(threshold, quality.stat().st_mtime_ns)
+    if requires_visual_review(project):
+        try:
+            validate_visual_review(project, svgs)
+            for svg in svgs:
+                review = project / '.review' / f'{svg.stem}.json'
+                threshold = max(threshold, review.stat().st_mtime_ns)
+        except (ValueError, OSError) as exc:
+            raise ToolInputError(f'请先完成逐页视觉复核并重新导出：{exc}') from exc
     valid = []
     for item in exports:
         path = project / 'exports' / item['name']
@@ -202,6 +211,10 @@ def delivery_exports(project, exports):
     names = tuple(sorted(item['name'] for item in exports))
     paths = [*outline_paths(project), project / 'validation' / 'svg_quality_report.json',
              *sorted((project / 'svg_output').glob('*.svg')), *(project / 'exports' / name for name in names)]
+    paths.extend(project / name for name in GENERATE_MARKERS)
+    if requires_visual_review(project):
+        paths.extend((project / '.review').glob('*.json'))
+        paths.extend((project / '.preview').glob('*.png'))
     stamps = []
     for path in paths:
         try:

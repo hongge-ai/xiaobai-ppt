@@ -3013,6 +3013,15 @@ Recorded narration:
             )
             return 1
 
+        from visual_review import requires_visual_review, validate_visual_review
+
+        if not args.roundtrip and requires_visual_review(project_path):
+            try:
+                validate_visual_review(project_path, native_files)
+            except ValueError as exc:
+                print(f'Error: Generate visual review failed: {exc}', file=sys.stderr)
+                return 1
+
     # Compatibility kwargs remain until the builder's old baseline-specific
     # parameters are removed. Structured export never activates either path.
     structured_baseline = False

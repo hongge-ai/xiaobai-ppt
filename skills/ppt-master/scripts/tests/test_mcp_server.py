@@ -19,6 +19,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
 import mcp_server
+from tests.test_visual_review import write_reviewed_slide
 from workbench import mcp_protocol, server
 
 
@@ -84,6 +85,10 @@ class McpTests(unittest.TestCase):
         deck.save(path)
         self.assertTrue(self.rpc('tools/call', name='finish_task', arguments=dict(task_id=tid))['result']['isError'])
         self.client.post(f'/api/tasks/{tid}/outline/confirm', json={})
+        deck.save(path)
+        self.assertTrue(self.rpc('tools/call', name='finish_task', arguments=dict(task_id=tid))['result']['isError'])
+        svg, _, _, _ = write_reviewed_slide(project)
+        original = svg.read_bytes()
         os.utime(path, (1, 1))
         empty = Presentation()
         for kind in ('stale', 'missing', 'empty', 'corrupt', 'no slides', 'wrong count', 'unchecked'):
@@ -102,12 +107,11 @@ class McpTests(unittest.TestCase):
                 elif kind == 'unchecked':
                     empty.slides.add_slide(empty.slide_layouts[0])
                     empty.save(path)
-                    svg = project / 'svg_output' / '01.svg'
                     svg.write_text('<svg/>')
                 result = self.rpc('tools/call', name='finish_task', arguments=dict(task_id=tid))['result']
                 self.assertTrue(result['isError'])
                 self.assertEqual(self.tool('get_task', task_id=tid)['status'], 'processing')
-        svg.unlink()
+        svg.write_bytes(original)
         export = self.tool('get_exports', task_id=tid)['exports'][0]
         self.assertTrue(export['preview_url'].endswith('/preview'))
         self.assertEqual(export['name'], 'parks.pptx')

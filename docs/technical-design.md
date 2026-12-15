@@ -97,7 +97,7 @@ User Input (PDF/DOCX/XLSX/PPTX/URL/Markdown/topic text)
     ↓
 [Chart calibration (conditional)] → verify-charts stage (required for decks containing data charts)
     ↓
-[Visual self-check (optional, opt-in)] → visual-review stage (only when the user explicitly requests it)
+[Mandatory Generate visual review] → inspect every rendered page; current `.review/<stem>.json` evidence and resolved findings required before export and MCP completion
     ↓
 [Post-processing] → [total_md_split.py when notes are enabled] → finalize_svg.py → svg_to_pptx.py (defensive validation, then compilation; --no-notes when disabled)
     ↓
@@ -874,7 +874,7 @@ The tempting simplifications below have explicit costs. Treat them as negative c
 | Do not make `svg_final/` the default native PPTX input | `svg_final/` rewrites resources for visual preview, while native conversion needs high-fidelity `svg_output/` semantics |
 | Do not treat `svg_final/` as a shape-recoverable or no-external-dependency interchange format | it serves visual preview and SVG-picture insertion, but EMF/WMF retain external-reference exceptions; PowerPoint Convert to Shape is unsupported |
 | Do not auto-enable object-level animations | page transitions are default; object motion is an explicit export policy |
-| Do not default visual review, narration, chart verification, or animation customization into every run | these workflows have narrow triggers and extra dependencies |
+| Do not default narration, chart verification, or animation customization into every run | these workflows have narrow triggers and extra dependencies |
 | Do not replace `finalize_svg.py` with a file copy | finalization embeds icons/images, flattens special text, and prepares preview artifacts |
 | Do not use `analysis/<stem>.slide_library.json` as a second source of chart values in the main pipeline | Markdown owns content values; intake chart/table entries are structural digests unless the beautify profile owns the full native-object facts |
 

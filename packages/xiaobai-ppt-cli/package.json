@@ -16,7 +16,8 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "uv run --project ../.. python ../../skills/ppt-master/scripts/release_acceptance.py"
   },
   "keywords": [
     "ppt",

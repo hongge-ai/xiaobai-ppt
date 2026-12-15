@@ -53,7 +53,7 @@ Route selection authority for PPT Master. Select exactly one top-level route, th
 | Deck revision | [`generate-pptx.md`](./generate-pptx.md) Revision Round, [`edit-native-pptx.md`](./edit-native-pptx.md) §7 |
 | User explicitly requests spec refinement | Run [`refine-spec`](./stages/refine-spec.md) after Design Spec Gate 1 and before lock Gate 2 |
 | Data charts exist | Run [`verify-charts`](./stages/verify-charts.md) before export |
-| User explicitly requests visual review | Run [`visual-review`](./stages/visual-review.md) before post-processing |
+| Every Generate PPTX profile | Run [`visual-review`](./stages/visual-review.md) before post-processing |
 | User requests preview, selection, or annotation application outside Image to PPTX | Generate pipeline plus [`live-preview`](./stages/live-preview.md) at its defined stage. Image to PPTX uses its canonical-frame recomposition comparison instead |
 | Page transitions, auto-advance, or deck-wide animation settings without page-specific motion planning or an existing `animations.json` | Load [`animations`](../references/animations.md) and apply its export-level contract |
 | `<project_path>/animations.json` exists, the user explicitly requests per-slide/object-level animation control, or the effective Custom Animations outcome in `design_spec.md §I` is enabled | Run [`customize-animations`](./stages/customize-animations.md) after the final SVG quality gate and any speaker-note pass, before Step 7. A §IX `Motion suggestion` informs an active pass but never triggers it |
